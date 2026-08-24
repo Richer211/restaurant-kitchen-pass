@@ -1,0 +1,16 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store
+*.sqlite
+*.db
+data/local/
+data/raw/*.MOV
+data/raw/*.mov
+data/raw/*.MP4
+data/raw/*.mp4
+*.egg-info/
+dist/
+build/

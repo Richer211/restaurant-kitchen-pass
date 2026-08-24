@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+REPO="$(cd "$(dirname "$0")/../../../../.." && pwd)"
+cd "$REPO"
+export PYTHONPATH="$REPO"
+MODULE="${1:-vision.calibrate}"
+if [[ "$MODULE" != vision.* ]]; then
+  set -- vision.calibrate "$@"
+  MODULE="vision.calibrate"
+else
+  shift
+fi
+exec "$REPO/.venv/bin/python" -m "$MODULE" "$@"
