@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>出餐操作</title>
+  <link rel="stylesheet" href="/static/app.css?v=7" />
+</head>
+<body>
+  <div class="top">
+    <strong>出餐操作 /ops</strong>
+    <span class="muted">整单 · 加菜 · 上槽 · 划单 · <a href="/pass" target="_blank">打开出餐屏</a></span>
+  </div>
+  <div class="layout">
+    <section class="panel scroll">
+      <h2>录入整单</h2>
+      <p class="muted">按后厨小票一次录完。同一桌已有进行中订单时，请用下面的加菜。</p>
+      <form id="order-form" class="stack-form">
+        <div class="field">
+          <label>类型</label>
+          <select name="channel" id="order-channel">
+            <option value="dine_in">堂食</option>
+            <option value="delivery">外卖</option>
+          </select>
+        </div>
+        <div class="field" id="field-table">
+          <label>桌号</label>
+          <input name="table_no" placeholder="001" />
+        </div>
+        <div class="field" id="field-delivery" hidden>
+          <label>外卖单号</label>
+          <input name="delivery_ref" placeholder="#1218 1190" />
+        </div>
+        <div class="dish-head"><span>菜名</span><span>备注</span><span>数量</span><span></span></div>
+        <div id="dish-rows"></div>
+        <div class="actions">
+          <button type="button" id="add-dish-row">+ 加一行</button>
+          <button class="primary" type="submit">录入整单</button>
+        </div>
+      </form>
+      <h2 class="add-title">加菜</h2>
+      <p class="muted">客人追加时加到已有的那张单，不要再开新单。</p>
+      <form id="add-form" class="stack-form">
+        <div class="field">
+          <label>进行中的订单</label>
+          <select name="order_id" id="add-order" required>
+            <option value="">暂无进行中订单</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>菜名</label>
+          <input name="dish" placeholder="虾多士" required />
+        </div>
+        <div class="field">
+          <label>备注</label>
+          <input name="note" placeholder="西方，可空" />
+        </div>
+        <div class="field">
+          <label>数量</label>
+          <div class="stepper">
+            <button type="button" class="stepper-btn" data-add-qty="-1">−</button>
+            <input name="qty" type="number" min="1" max="20" value="1" />
+            <button type="button" class="stepper-btn" data-add-qty="1">+</button>
+          </div>
+        </div>
+        <div class="actions"><button class="primary" type="submit">加菜</button></div>
+      </form>
+      <p class="err" id="form-err"></p>
+    </section>
+    <section class="panel scroll">
+      <div class="section-head">
+        <h2 id="orders-title">进行中订单</h2>
+        <div class="tab-bar">
+          <button type="button" class="tab on" data-order-tab="active">进行中</button>
+          <button type="button" class="tab" data-order-tab="done">已完成</button>
+        </div>
+      </div>
+      <p class="muted" id="orders-hint">一张单像后厨小票。占位开时上槽只预订，检测到有菜后出餐屏才可取；占位关则上槽即显示。录错了可删整张单。</p>
+      <div id="orders"></div>
+    </section>
+    <section class="panel scroll">
+      <h2>槽位</h2>
+      <p class="muted">只做出餐操作。绑菜在订单上点「上 A」。占位是上面那块独立模块。</p>
+      <div class="actions" id="vision-bar"></div>
+      <div id="occ-sim" class="occ-sim"></div>
+      <div id="slots"></div>
+    </section>
+  </div>
+  <script src="/static/app.js?v=5"></script>
+  <script>
+    const ordersEl = document.getElementById("orders");
+    const slotsEl = document.getElementById("slots");
+    const errEl = document.getElementById("form-err");
+    const addOrderEl = document.getElementById("add-order");
+    const dishRowsEl = document.getElementById("dish-rows");
+    const visionBarEl = document.getElementById("vision-bar");
+    const occSimEl = document.getElementById("occ-sim");
+    const ordersTitleEl = document.getElementById("orders-title");
+    const ordersHintEl = document.getElementById("orders-hint");
+    let orderTab = "active";
+    let lastState = { active_orders: [], done_orders: [], slots: [] };
+
+    function dineSlots(state) {
+      return state.slots.filter((s) => s.kind === "dine_in_dish" && (s.status === "EMPTY" || s.status === "UNEXPECTED"));
+    }
+    function deliveryBindSlots(state, order) {
+      return state.slots.filter((s) => {
+        if (s.kind !== "delivery_order") return false;
+        const boundHere = s.binding && s.binding.order_id === order.id;
+        return boundHere || s.status === "EMPTY" || s.status === "UNEXPECTED";
+      });
+    }
+    function syncOrderFields() {
+      const delivery = document.getElementById("order-channel").value === "delivery";
+      document.getElementById("field-table").hidden = delivery;
+      document.getElementById("field-delivery").hidden = !delivery;
+    }
+    function clampQty(n) {
+      return Math.max(1, Math.min(20, Number(n) || 1));
+    }
+    function dishRowHtml() {
+      return `<div class="dish-row"><input name="name" placeholder="虾多士" /><input name="note" placeholder="西方" /><div class="stepper"><button type="button" class="stepper-btn" data-row-qty="-1">−</button><input class="qty" name="qty" type="number" min="1" max="20" value="1" /><button type="button" class="stepper-btn" data-row-qty="1">+</button></div><button type="button" class="icon-btn" data-remove-row="1" aria-label="删行">×</button></div>`;
+    }
+    function resetDishRows() {
+      dishRowsEl.innerHTML = dishRowHtml() + dishRowHtml() + dishRowHtml();
+    }
+    function collectDishRows() {
+      return [...dishRowsEl.querySelectorAll(".dish-row")].map((row) => ({
+        name: row.querySelector("[name=name]").value.trim(),
+        note: row.querySelector("[name=note]").value.trim(),
+        qty: clampQty(row.querySelector("[name=qty]").value),
+      })).filter((i) => i.name);
+    }
+
+    function slotNote(s) {
+      if (s.hint === "looks_empty_confirm_delivery") return `<div class="muted">看起来空了，请确认外卖结束</div>`;
+      if (s.status === "UNEXPECTED") return `<div class="muted">有菜没名字：在订单上点「上槽」</div>`;
+      if (s.hint) return `<div class="muted">${s.hint}</div>`;
+      return "";
+    }
+
+    function visionLine(slot) {
+      const v = slot.vision || {};
+      return `<div class="slot-vision ${v.enabled ? "on" : "off"}">${v.label || "视觉关 · 不检测"}</div>`;
+    }
+
+    function badge(item) {
+      const extra = item.slot_id ? ` · 槽 ${item.slot_id}` : "";
+      return `<span class="badge ${item.status}">${item.status_zh}${extra}</span>`;
+    }
+
+    function itemBinds(state, order, item) {
+      if (item.status !== "queued") return "";
+      if (order.channel === "dine_in") {
+        const empty = dineSlots(state);
+        if (!empty.length) return "";
+        return empty.map((s) => `<button type="button" class="primary" data-bind-dine="${s.id}" data-order="${order.id}" data-item="${item.item_index}">上 ${s.id}</button>`).join("");
+      }
+      const slots = deliveryBindSlots(state, order);
+      if (!slots.length) return "<span class='muted'>外卖槽已占用</span>";
+      return slots.map((s) => `<button type="button" class="primary" data-bind-del="${s.id}" data-order="${order.id}" data-item="${item.item_index}">上 ${s.id}</button>`).join("");
+    }
+
+    function itemDelete(order, item) {
+      if (item.status === "done") return "";
+      const indexes = (item.indexes || [item.item_index]).join(",");
+      return `<button type="button" class="ghost" data-del-order="${order.id}" data-del-indexes="${indexes}">删除</button>`;
+    }
+
+    function clock(iso) {
+      if (!iso) return "";
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return String(iso).replace("T", " ").slice(5, 16);
+      const p = (n) => String(n).padStart(2, "0");
+      return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+    }
+    function setOrderTab(tab) {
+      orderTab = tab;
+      document.querySelectorAll("[data-order-tab]").forEach((b) => b.classList.toggle("on", b.dataset.orderTab === tab));
+      ordersTitleEl.textContent = tab === "done" ? "已完成订单" : "进行中订单";
+      ordersHintEl.textContent = tab === "done"
+        ? "只看已经取完的单，方便复盘。这里不能再上槽或删除。"
+        : "一张单像后厨小票。占位开时上槽只预订，检测到有菜后出餐屏才可取；占位关则上槽即显示。录错了可删整张单。";
+    }
+    function ticket(state, order, readonly) {
+      const progress = `${order.done_count}/${order.item_count} 已取`;
+      const meta = readonly
+        ? `<span class="muted">${clock(order.completed_at || order.created_at)}</span>`
+        : `<span class="muted">${progress}</span>`;
+      const del = readonly ? "" : `<button type="button" data-cancel-order="${order.id}" data-cancel-label="${order.label}">删除本单</button>`;
+      const cols = readonly
+        ? `<div class="ticket-cols muted"><span>品名</span><span class="qty">数量</span><span class="status">状态</span></div>`
+        : `<div class="ticket-cols muted"><span>品名</span><span class="qty">数量</span><span class="status">状态</span><span class="ops">操作</span></div>`;
+      const rows = order.items.map((item) => {
+        const acts = readonly ? "" : `${itemBinds(state, order, item)}${itemDelete(order, item)}`;
+        return `<div class="ticket-item ${item.status}"><span class="name">${item.label}</span><span class="qty">x ${item.qty}</span><span class="status">${badge(item)}</span>${readonly ? "" : `<div class="actions">${acts}</div>`}</div>`;
+      }).join("");
+      return `<div class="ticket${readonly ? " readonly" : ""}"><div class="ticket-head"><strong>${order.label}</strong>${meta}${del}</div>${cols}${rows}</div>`;
+    }
+
+    function fillAddOrders(state) {
+      const active = state.active_orders || [];
+      const current = addOrderEl.value;
+      addOrderEl.innerHTML = active.length
+        ? active.map((o) => `<option value="${o.id}">${o.label}</option>`).join("")
+        : `<option value="">暂无进行中订单</option>`;
+      if (current && [...addOrderEl.options].some((o) => o.value === current)) {
+        addOrderEl.value = current;
+      }
+    }
+
+    function render(state) {
+      if (t.dataset.orderTab) {
+        setOrderTab(t.dataset.orderTab);
+        render(lastState);
+        return;
+      }
+        lastState = state;
+        const list = orderTab === "done" ? (state.done_orders || []) : (state.active_orders || []);
+        const slots = state.slots || [];
+        ordersEl.innerHTML = list.length
+          ? list.map((order) => ticket(state, order, orderTab === "done")).join("")
+          : `<p class='muted'>${orderTab === "done" ? "还没有已完成的订单" : "暂无进行中的订单"}</p>`;
+        fillAddOrders(state);
+        const visionOn = slots.length > 0 && slots.every((s) => s.vision_enabled);
+        visionBarEl.innerHTML = `<button type="button" class="${visionOn ? "ready" : ""}" data-vision="on">占位开</button><button type="button" class="${visionOn ? "" : "ready"}" data-vision="off">占位关</button>`;
+        occSimEl.innerHTML = visionOn
+          ? `<div class="muted">占位模块（可插拔）。摄像头或回放会上报同一接口；按钮用来手测。堂食空置会划单，外卖空置只提醒。</div><div class="occ-sim-grid">${slots.map((s) => `<div><strong>${s.id}</strong> ${(s.vision && s.vision.label) ? s.vision.label.replace("检测 · ", "") : ""}<div class="actions"><button data-occ="occupied" data-slot="${s.id}">模拟有菜</button><button data-occ="empty" data-slot="${s.id}">模拟空置</button></div></div>`).join("")}</div>`
+          : `<p class="muted">占位模块已关，只跑 KDS。</p>`;
+        slotsEl.innerHTML = slots.map((s) => `<div class="slot-card ${s.status}">${KDS.slotHeading(s)}${visionLine(s)}${slotNote(s)}${KDS.linesHtml(s.display.lines)}<div class="actions">${KDS.slotButtons(s)}</div></div>`).join("");
+      } catch (err) {
+        KDS.setError(errEl, err.message);
+      }
+    }
+
+    document.getElementById("order-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      KDS.setError(errEl);
+      const fd = new FormData(e.target);
+      const items = collectDishRows();
+      if (!items.length) { KDS.setError(errEl, "至少填一道菜"); return; }
+      try {
+        await KDS.api("/api/orders", "POST", {
+          channel: fd.get("channel"),
+          table_no: fd.get("table_no"),
+          delivery_ref: fd.get("delivery_ref"),
+          items,
+        });
+        resetDishRows();
+      } catch (err) { KDS.setError(errEl, err.message); }
+    });
+
+    document.getElementById("add-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      KDS.setError(errEl);
+      const fd = new FormData(e.target);
+      const orderId = fd.get("order_id");
+      const name = String(fd.get("dish") || "").trim();
+      if (!orderId) { KDS.setError(errEl, "请先选一张进行中的订单"); return; }
+      if (!name) { KDS.setError(errEl, "菜名不能为空"); return; }
+      try {
+        await KDS.api(`/api/orders/${orderId}/items`, "POST", {
+          items: [{ name, note: String(fd.get("note") || "").trim(), qty: clampQty(fd.get("qty")) }],
+        });
+        e.target.dish.value = "";
+        e.target.note.value = "";
+        e.target.qty.value = "1";
+      } catch (err) { KDS.setError(errEl, err.message); }
+    });
+
+    document.getElementById("add-dish-row").addEventListener("click", () => {
+      dishRowsEl.insertAdjacentHTML("beforeend", dishRowHtml());
+    });
+
+    document.body.addEventListener("click", async (e) => {
+      const t = e.target.closest("button");
+      if (!t || !t.dataset) return;
+      KDS.setError(errEl);
+      if (t.dataset.rowQty) {
+        const input = t.closest(".dish-row").querySelector("[name=qty]");
+        input.value = clampQty(Number(input.value) + Number(t.dataset.rowQty));
+        return;
+      }
+      if (t.dataset.removeRow) {
+        if (dishRowsEl.querySelectorAll(".dish-row").length > 1) t.closest(".dish-row").remove();
+        return;
+      }
+      if (t.dataset.addQty) {
+        const input = t.closest(".stepper").querySelector("[name=qty]");
+        input.value = clampQty(Number(input.value) + Number(t.dataset.addQty));
+        return;
+      }
+      if (t.dataset.orderTab) {
+        setOrderTab(t.dataset.orderTab);
+        render(lastState);
+        return;
+      }
+      try {
+        if (t.dataset.bindDine) await KDS.api(`/api/slots/${t.dataset.bindDine}/bind`, "POST", { order_id: t.dataset.order, item_index: Number(t.dataset.item) });
+        if (t.dataset.bindDel) await KDS.api(`/api/slots/${t.dataset.bindDel}/bind`, "POST", { order_id: t.dataset.order, item_index: Number(t.dataset.item) });
+        if (t.dataset.delOrder) await KDS.api(`/api/orders/${t.dataset.delOrder}/items/remove`, "POST", { item_indexes: t.dataset.delIndexes.split(",").map(Number) });
+        if (t.dataset.cancelOrder) {
+          if (!window.confirm(`删除「${t.dataset.cancelLabel}」整张单？槽上的菜会解绑。`)) return;
+          await KDS.api(`/api/orders/${t.dataset.cancelOrder}/cancel`, "POST", {});
+        }
+        if (t.dataset.act === "ready") await KDS.api(`/api/slots/${t.dataset.slot}/ready`, "POST", {});
+        if (t.dataset.act === "pickup") await KDS.api(`/api/slots/${t.dataset.slot}/pickup`, "POST", {});
+        if (t.dataset.act === "confirm") await KDS.api(`/api/slots/${t.dataset.slot}/confirm-delivery`, "POST", {});
+        if (t.dataset.act === "unbind") await KDS.api(`/api/slots/${t.dataset.slot}/unbind`, "POST", {});
+        if (t.dataset.occ) await KDS.api(`/api/occupancy/${t.dataset.slot}`, "POST", { occupancy: t.dataset.occ });
+        if (t.dataset.vision === "on") await KDS.api("/api/occupancy/enabled", "POST", { enabled: true });
+        if (t.dataset.vision === "off") await KDS.api("/api/occupancy/enabled", "POST", { enabled: false });
+      } catch (err) { KDS.setError(errEl, err.message); }
+    });
+
+    document.getElementById("order-channel").addEventListener("change", syncOrderFields);
+    syncOrderFields();
+    resetDishRows();
+    KDS.connectState(render);
+  </script>
+</body>
+</html>

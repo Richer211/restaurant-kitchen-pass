@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>出餐屏</title>
+  <link rel="stylesheet" href="/static/app.css?v=7" />
+</head>
+<body>
+  <div class="top">
+    <strong>出餐屏 /pass</strong>
+    <span class="muted">只看 · 堂食上 · 外卖下</span>
+  </div>
+  <div class="pass-wrap">
+    <section class="pass-section pass-dine">
+      <h2>堂食</h2>
+      <div class="dine-grid" id="dine"></div>
+    </section>
+    <section class="pass-section pass-delivery">
+      <h2>外卖</h2>
+      <div class="delivery-grid" id="delivery"></div>
+    </section>
+  </div>
+  <script src="/static/app.js?v=4"></script>
+  <script>
+    const statusZh = { EMPTY: "空闲", WAITING: "空闲", READY: "可取", UNEXPECTED: "未绑定有菜", PICKED_UP: "已取" };
+    function card(slot, extraClass = "") {
+      const ready = slot.status === "READY";
+      const unexpected = slot.status === "UNEXPECTED";
+      const show = ready || unexpected;
+      const d = show ? (slot.display || {}) : {};
+      const hint = ready && slot.hint === "looks_empty_confirm_delivery"
+        ? "<div class='pass-hint'>看起来空了，请在操作页确认结束</div>"
+        : "";
+      const kicker = d.kicker ? `<div class="pass-kicker">${d.kicker}</div>` : "";
+      const headline = d.headline ? `<div class="pass-headline">${d.headline}</div>` : "";
+      const face = ready ? "READY" : unexpected ? "UNEXPECTED" : "EMPTY";
+      return `<div class="pass-card ${face} ${extraClass}">
+        <div class="pass-head"><span class="pass-id">${slot.id}</span><span class="pass-status">${statusZh[slot.status] || slot.status}</span></div>
+        <div class="pass-body">${kicker}${headline}${KDS.linesHtml(d.lines)}${hint}</div>
+      </div>`;
+    }
+    function render(state) {
+      document.getElementById("dine").innerHTML = state.slots.filter((s) => s.kind === "dine_in_dish").map((s) => card(s)).join("");
+      document.getElementById("delivery").innerHTML = state.slots.filter((s) => s.kind === "delivery_order").map((s) => card(s, "delivery-card")).join("");
+    }
+    KDS.connectState(render);
+  </script>
+</body>
+</html>
