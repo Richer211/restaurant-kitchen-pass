@@ -67,7 +67,7 @@ def test_unbind_returns_to_queue():
 
 
 def test_delivery_bind_and_second_rejected():
-    world = empty_world()
+    world = empty_world() # 创建一个空的世界
     world.orders["d1"] = delivery_order()
     world.orders["d2"] = Order(
         id="d2",
@@ -75,44 +75,42 @@ def test_delivery_bind_and_second_rejected():
         delivery_ref="#2",
         items=[OrderItem(0, "云吞汤")],
     )
-    r = apply(world, "BindDeliveryOrder", {"slot_id": "D", "order_id": "d1"})
+    r = apply(world, "BindDeliveryOrder", {"slot_id": "A", "order_id": "d1"})
     assert r.ok
-    r2 = apply(r.world, "BindDeliveryOrder", {"slot_id": "D", "order_id": "d2"})
+    r2 = apply(r.world, "BindDeliveryOrder", {"slot_id": "A", "order_id": "d2"})
     assert not r2.ok
-    r3 = apply(r.world, "BindDish", {"slot_id": "D", "order_id": "o1", "item_index": 0})
-    assert not r3.ok
 
 
 def test_empty_stable_does_not_finish_delivery():
     world = empty_world()
     world.orders["d1"] = delivery_order()
-    r = apply(world, "BindDeliveryOrder", {"slot_id": "D", "order_id": "d1"})
-    assert r.world.slots["D"].status is SlotStatus.WAITING
-    r = apply(r.world, "EmptyStable", {"slot_id": "D"})
+    r = apply(world, "BindDeliveryOrder", {"slot_id": "A", "order_id": "d1"})
+    assert r.world.slots["A"].status is SlotStatus.WAITING
+    r = apply(r.world, "EmptyStable", {"slot_id": "A"})
     assert r.ok
-    assert r.world.slots["D"].status is SlotStatus.WAITING
-    assert r.world.slots["D"].hint is None
-    r = apply(r.world, "OccupiedStable", {"slot_id": "D"})
-    r = apply(r.world, "EmptyStable", {"slot_id": "D"})
-    assert r.world.slots["D"].status is SlotStatus.READY
-    assert r.world.slots["D"].hint == "looks_empty_confirm_delivery"
-    r = apply(r.world, "ConfirmDeliveryDone", {"slot_id": "D"})
-    assert r.world.slots["D"].status is SlotStatus.EMPTY
-    assert r.world.slots["D"].occupancy is Occupancy.EMPTY
+    assert r.world.slots["A"].status is SlotStatus.WAITING
+    assert r.world.slots["A"].hint is None
+    r = apply(r.world, "OccupiedStable", {"slot_id": "A"})
+    r = apply(r.world, "EmptyStable", {"slot_id": "A"})
+    assert r.world.slots["A"].status is SlotStatus.READY
+    assert r.world.slots["A"].hint == "looks_empty_confirm_delivery"
+    r = apply(r.world, "ConfirmDeliveryDone", {"slot_id": "A"})
+    assert r.world.slots["A"].status is SlotStatus.EMPTY
+    assert r.world.slots["A"].occupancy is Occupancy.EMPTY
     assert all(i.status is ItemStatus.DONE for i in r.world.orders["d1"].items)
 
 
 def test_confirm_delivery_clears_occupied_readout():
     world = empty_world()
     world.orders["d1"] = delivery_order()
-    r = apply(world, "BindDeliveryOrder", {"slot_id": "D", "order_id": "d1"})
-    r = apply(r.world, "OccupiedStable", {"slot_id": "D"})
-    assert r.world.slots["D"].occupancy is Occupancy.OCCUPIED
-    r = apply(r.world, "ConfirmDeliveryDone", {"slot_id": "D"})
+    r = apply(world, "BindDeliveryOrder", {"slot_id": "A", "order_id": "d1"})
+    r = apply(r.world, "OccupiedStable", {"slot_id": "A"})
+    assert r.world.slots["A"].occupancy is Occupancy.OCCUPIED
+    r = apply(r.world, "ConfirmDeliveryDone", {"slot_id": "A"})
     assert r.ok
-    assert r.world.slots["D"].status is SlotStatus.EMPTY
-    assert r.world.slots["D"].occupancy is Occupancy.EMPTY
-    assert r.world.slots["D"].hint is None
+    assert r.world.slots["A"].status is SlotStatus.EMPTY
+    assert r.world.slots["A"].occupancy is Occupancy.EMPTY
+    assert r.world.slots["A"].hint is None
 
 
 def test_manual_pickup_clears_occupied_readout():

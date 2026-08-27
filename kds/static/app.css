@@ -121,7 +121,7 @@ h2, h3 { margin: 0 0 8px; }
 .slot-card .dish-list li { font-size: 15px; }
 .pass-wrap {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   gap: 18px;
   padding: 16px 20px 20px;
   height: calc(100vh - 56px);
@@ -136,10 +136,10 @@ h2, h3 { margin: 0 0 8px; }
   color: var(--muted);
 }
 .pass-dine { flex: 1; min-height: 180px; }
-.pass-delivery { flex: 0 0 auto; }
+.pass-delivery { flex: 1; }
 .dine-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: 1fr;
   gap: 16px;
   flex: 1;
   min-height: 0;
@@ -147,6 +147,8 @@ h2, h3 { margin: 0 0 8px; }
 .delivery-grid {
   display: grid;
   grid-template-columns: 1fr;
+  flex: 1;
+  min-height: 0;
 }
 .pass-card {
   border-radius: 20px;

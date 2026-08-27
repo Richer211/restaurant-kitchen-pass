@@ -84,16 +84,16 @@ class Order:
 
 
 @dataclass
-class Binding:
+class Binding: # 绑定关系，订单和菜的索引。
     order_id: str
     item_index: int | None  # None = whole delivery order
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]: # 把绑定关系转换为字典，方便传输。
         return {"order_id": self.order_id, "item_index": self.item_index}
 
 
 @dataclass
-class Slot:
+class Slot: # 槽，槽ID，槽类型，槽状态，槽占用情况，槽可见性，槽提示，槽绑定关系。
     id: str
     kind: SlotKind
     status: SlotStatus = SlotStatus.EMPTY
@@ -115,7 +115,7 @@ class Slot:
 
 
 @dataclass
-class World:
+class World: # 世界，订单，槽，最后闪烁。
     orders: dict[str, Order] = field(default_factory=dict)
     slots: dict[str, Slot] = field(default_factory=dict)
     last_flash: dict[str, Any] | None = None
@@ -265,7 +265,7 @@ def display_for_slot(world: World, slot: Slot) -> dict[str, Any]:
     order = world.orders.get(slot.binding.order_id)
     if order is None:
         return view(title=slot.id, headline="订单丢失", tone="warn")
-    if slot.kind is SlotKind.DELIVERY_ORDER:
+    if order.channel is Channel.DELIVERY:
         on_slot = [item for item in order.items if item.status is ItemStatus.ON_SLOT]
         return view(
             title=order.label(),
@@ -288,14 +288,12 @@ def display_for_slot(world: World, slot: Slot) -> dict[str, Any]:
 DEFAULT_SLOT_CONFIG: list[tuple[str, SlotKind]] = [
     ("A", SlotKind.DINE_IN_DISH),
     ("B", SlotKind.DINE_IN_DISH),
-    ("C", SlotKind.DINE_IN_DISH),
-    ("D", SlotKind.DELIVERY_ORDER),
 ]
 
 
 def empty_world(slot_config: list[tuple[str, SlotKind]] | None = None) -> World:
-    cfg = slot_config or DEFAULT_SLOT_CONFIG
-    return World(slots={sid: Slot(id=sid, kind=kind) for sid, kind in cfg})
+    cfg = slot_config or DEFAULT_SLOT_CONFIG # 如果没有提供 slot_config，则使用默认配置
+    return World(slots={sid: Slot(id=sid, kind=kind) for sid, kind in cfg}) # 创建一个世界，slots 是一个字典，键是槽ID，值是槽对象
 
 
 EventName = Literal[
@@ -309,4 +307,5 @@ EventName = Literal[
     "OccupiedStable",
     "EmptyStable",
     "VisionOffline",
+    "MarkItemDone"
 ]

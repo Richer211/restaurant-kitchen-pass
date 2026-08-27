@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from kds.models import SlotKind
+from kds.models import SlotKind,Channel
 from kds.service import KitchenPass
 from kds.store import Store
 
@@ -111,7 +111,8 @@ async def api_bind(slot_id: str, body: dict[str, Any]):
     if slot is None:
         raise HTTPException(status_code=404, detail=f"没有槽 {slot_id}")
     payload = {"slot_id": slot_id, **body}
-    name = "BindDeliveryOrder" if slot.kind is SlotKind.DELIVERY_ORDER else "BindDish"
+    order = kpass.world.orders.get(body.get("order_id"))
+    name = "BindDeliveryOrder" if order and order.channel is Channel.DELIVERY else "BindDish"
     snap = mutate(name, payload)
     await broadcast()
     return snap
@@ -134,6 +135,12 @@ async def api_ready(slot_id: str):
 @app.post("/api/slots/{slot_id}/pickup")
 async def api_pickup(slot_id: str):
     snap = mutate("ManualPickup", {"slot_id": slot_id})
+    await broadcast()
+    return snap
+
+@app.post("/api/orders/{order_id}/items/{item_index}/done")
+async def api_markitemdone(order_id: str, item_index: int):
+    snap = mutate("MarkItemDone", {"order_id": order_id,"item_index":item_index})
     await broadcast()
     return snap
 
