@@ -59,6 +59,8 @@ def _apply(world: World, name: EventName, payload: dict[str, Any]) -> str | None
         return _empty_stable(world, payload)
     if name == "VisionOffline":
         return _vision_offline(world, payload)
+    if name == "MarkItemDone":
+        return _mark_item_done(world, payload)
     return f"未知事件: {name}"
 
 
@@ -68,16 +70,14 @@ def _stamp_if_done(order) -> None:
     order.completed_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _slot(world: World, slot_id: str):
-    slot = world.slots.get(slot_id)
-    if slot is None:
+def _slot(world: World, slot_id: str): # 按槽ID拿槽。没有这个槽，失败。
+    slot = world.slots.get(slot_id) # 按槽ID拿槽。
+    if slot is None: # 没有这个槽，失败。
         return None, f"没有槽 {slot_id}"
-    return slot, None
-
+    return slot, None # 有这个槽，返回槽。
 
 def _busy(status: SlotStatus) -> bool:
     return status in (SlotStatus.WAITING, SlotStatus.READY)
-
 
 def _status_after_bind(slot) -> SlotStatus:
     if slot.vision_enabled and slot.occupancy is not Occupancy.OCCUPIED:
@@ -106,13 +106,13 @@ def _bind_dish(world: World, payload: dict[str, Any]) -> str | None:
         return f"{slot.id} 仍被占用，请先已取或解绑"
     order_id = payload.get("order_id")
     try:
-        item_index = int(payload.get("item_index"))
+        item_index = int(payload.get("item_index")) # 这道菜在订单中的索引
     except (TypeError, ValueError):
         return "缺少 item_index"
-    order = world.orders.get(order_id)
-    if order is None or order.channel is not Channel.DINE_IN:
-        return "找不到堂食订单"
-    item = next((i for i in order.items if i.index == item_index), None)
+    order = world.orders.get(order_id) # 根据订单ID获取订单
+    if order is None:
+        return "找不到订单"
+    item = next((i for i in order.items if i.index == item_index), None) # next(i,default) 函数用于获取迭代器中的下一个元素,default 表示没有找到时返回的默认值
     if item is None:
         return "找不到这道菜"
     if item.status is not ItemStatus.QUEUED:
@@ -125,46 +125,40 @@ def _bind_dish(world: World, payload: dict[str, Any]) -> str | None:
 
 
 def _bind_delivery(world: World, payload: dict[str, Any]) -> str | None:
-    slot, err = _slot(world, payload.get("slot_id", ""))
+    slot, err = _slot(world, payload.get("slot_id", "")) # payload 里的 slot_id 是 A 还是 B。没有这个槽，直接失败。
     if err:
         return err
-    if slot.kind is not SlotKind.DELIVERY_ORDER:
-        return f"{slot.id} 不是外卖槽"
-    order = world.orders.get(payload.get("order_id"))
+    order = world.orders.get(payload.get("order_id")) # 按 order_id 拿订单。没有、或不是外卖渠道，失败。
     if order is None or order.channel is not Channel.DELIVERY:
         return "找不到外卖订单"
-    same_order = bool(slot.binding and slot.binding.order_id == order.id)
-    if _busy(slot.status) and not same_order:
+    same_order = bool(slot.binding and slot.binding.order_id == order.id) # 槽上已经是这一张单（往同一叠再加菜）
+    if _busy(slot.status) and not same_order: # 槽被占用，且不是同一张单 → 拒绝（别把别人的盒子压上去）。
         return f"{slot.id} 仍被占用，请先确认上一单结束"
-    for other in world.slots.values():
-        if (
-            other.kind is SlotKind.DELIVERY_ORDER
-            and other.id != slot.id
-            and other.binding
-            and other.binding.order_id == order.id
-        ):
-            return "这张单已经绑在其他外卖槽"
-    raw_index = payload.get("item_index")
-    if raw_index is None or raw_index == "":
-        queued = [item for item in order.items if item.status is ItemStatus.QUEUED]
-        if not queued:
+    for other in world.slots.values():  # 检查其他槽是否已绑这张单
+        if other.id != slot.id and other.binding and other.binding.order_id == order.id:
+            return f"这张外卖单已在 {other.id} 上菜，不能重复绑定"
+    raw_index = payload.get("item_index") # 这一道菜在订单中的索引。没有、或不是数字，失败。
+    # 下面的if / else 就是在分：这次点击是整张单，还是某一道菜。整单的按钮raw_index是空字符串，指定菜的按钮raw_index是数字。
+    if raw_index is None or raw_index == "": # 没有指定菜，则把所有待上槽的菜都上上去
+        queued = [item for item in order.items if item.status is ItemStatus.QUEUED] # 在这张单的 items 里，挑出还在待上的。
+        if not queued: # 一张可上的都没有（都已经在槽上或做完了），没法整单上。
             return "没有待上槽的外卖菜"
-        for item in queued:
+        for item in queued: # 把所有待上槽的菜都上上去，直接就是整单绑定A或B
             item.status = ItemStatus.ON_SLOT
-    else:
+    else: # 指定菜，则只上这一道
         try:
-            item_index = int(raw_index)
+            item_index = int(raw_index) # 指定菜的索引
         except (TypeError, ValueError):
             return "缺少 item_index"
-        item = next((i for i in order.items if i.index == item_index), None)
-        if item is None:
+        item = next((i for i in order.items if i.index == item_index), None) # 按索引找这一道菜
+        if item is None: # 找不到这一道菜，失败。
             return "找不到这道菜"
-        if item.status is not ItemStatus.QUEUED:
+        if item.status is not ItemStatus.QUEUED: # 这道菜不在待上槽队列，失败。
             return "这道菜不在待上槽队列"
-        item.status = ItemStatus.ON_SLOT
-    slot.binding = Binding(order_id=order.id, item_index=None)
-    slot.status = _status_after_bind(slot)
-    slot.hint = None
+        item.status = ItemStatus.ON_SLOT # 这道菜上槽成功，修改状态。
+    slot.binding = Binding(order_id=order.id, item_index=None) # 这个槽挂上这张外卖单。外卖无论整单还是叠一道，绑定都记成「整张单」，所以 item_index 一直是 None
+    slot.status = _status_after_bind(slot) # 槽变成 WAITING 或 READY（看视觉开没开、台上有没有菜）
+    slot.hint = None # 清空旧提示。
     return None
 
 
@@ -177,13 +171,13 @@ def _unbind(world: World, payload: dict[str, Any]) -> str | None:
         return None
     order = world.orders.get(slot.binding.order_id)
     if order:
-        if slot.kind is SlotKind.DELIVERY_ORDER:
-            for item in order.items:
-                if item.status is ItemStatus.ON_SLOT:
-                    item.status = ItemStatus.QUEUED
-        elif slot.binding.item_index is not None:
-            item = next((i for i in order.items if i.index == slot.binding.item_index), None)
-            if item and item.status is ItemStatus.ON_SLOT:
+        if order.channel is Channel.DELIVERY: # 外卖订单，则把所有菜都放回待上槽队列
+            for item in order.items: # 在这张单的 items 里，挑出已经在槽上的。
+                if item.status is ItemStatus.ON_SLOT: # 如果这道菜已经在槽上，则放回待上槽队列。
+                    item.status = ItemStatus.QUEUED # 放回待上槽队列。
+        elif slot.binding.item_index is not None: # 如果指定菜，则只放回这一道菜。
+            item = next((i for i in order.items if i.index == slot.binding.item_index), None) # 按索引找这一道菜
+            if item and item.status is ItemStatus.ON_SLOT: # 如果这道菜已经在槽上，则放回待上槽队列。
                 item.status = ItemStatus.QUEUED
     vacate_slot(slot)
     return None
@@ -234,14 +228,12 @@ def _confirm_delivery(world: World, payload: dict[str, Any]) -> str | None:
     slot, err = _slot(world, payload.get("slot_id", ""))
     if err:
         return err
-    if slot.kind is not SlotKind.DELIVERY_ORDER:
-        return f"{slot.id} 不是外卖槽"
     if slot.status not in (SlotStatus.WAITING, SlotStatus.READY):
         return f"{slot.id} 没有进行中的外卖"
     order = world.orders.get(slot.binding.order_id) if slot.binding else None
     if order:
         if any(item.status is ItemStatus.QUEUED for item in order.items):
-            return "还有菜没上 D，请先上槽或从订单里删除"
+            return "还有菜没上槽，请先上槽或从订单里删除"
         for item in order.items:
             if item.status is ItemStatus.ON_SLOT:
                 item.status = ItemStatus.DONE
@@ -308,21 +300,22 @@ def _occupied_stable(world: World, payload: dict[str, Any]) -> str | None:
 
 def _empty_stable(world: World, payload: dict[str, Any]) -> str | None:
     slot, err = _slot(world, payload.get("slot_id", ""))
-    if err:
-        return err
-    if not slot.vision_enabled:
+    if err: # 没有这个槽，失败。
+        return err # 返回错误信息
+    if not slot.vision_enabled: # 视觉未开启，则返回None，不进行后续处理
         return None
-    slot.occupancy = Occupancy.EMPTY
-    if slot.kind is SlotKind.DINE_IN_DISH and slot.status is SlotStatus.READY:
-        _complete_dine_in(world, slot, flash=True)
-        return None
-    if slot.kind is SlotKind.DELIVERY_ORDER and slot.status is SlotStatus.READY:
-        slot.hint = "looks_empty_confirm_delivery"
-        return None
-    if slot.status is SlotStatus.UNEXPECTED:
-        slot.status = SlotStatus.EMPTY
-        slot.hint = None
-    return None
+    slot.occupancy = Occupancy.EMPTY # 清空占用状态
+    if slot.status is SlotStatus.READY: # 空闲状态，则提示确认外卖完成
+        order = world.orders.get(slot.binding.order_id) if slot.binding else None # 按订单ID拿订单。没有、或不是外卖渠道，失败。
+        if order and order.channel is Channel.DELIVERY: # 外卖槽，且有订单，则提示确认外卖完成
+            slot.hint = "looks_empty_confirm_delivery" 
+            return None # 外卖槽，且是空闲状态，则提示确认外卖完成
+        _complete_dine_in(world,slot,flash=True) # 堂食槽，且是空闲状态，则直接完成
+        return None # 完成堂食后，返回None，不进行后续处理
+    if slot.status is SlotStatus.UNEXPECTED: # 异常状态，则清空状态和提示
+        slot.status = SlotStatus.EMPTY # 清空状态
+        slot.hint = None # 清空提示
+    return None # 返回None，不进行后续处理
 
 
 def _vision_offline(world: World, payload: dict[str, Any]) -> str | None:
@@ -336,3 +329,21 @@ def _vision_offline(world: World, payload: dict[str, Any]) -> str | None:
     for slot in world.slots.values():
         slot.occupancy = Occupancy.UNKNOWN
     return None
+
+def _mark_item_done(world:World, payload: dict[str,Any]) -> str | None:
+    order_id = payload.get("order_id") # 订单ID
+    try:
+        item_index = int(payload.get("item_index")) # 这道菜在订单中的索引。没有、或不是数字，失败。
+    except (TypeError, ValueError):
+        return "缺少 item_index"
+    order = world.orders.get(order_id) # 按订单ID拿订单。没有、或不是外卖渠道，失败。
+    if order is None:
+        return "找不到订单"
+    item = next((i for i in order.items if i.index == item_index), None) # 按索引找这一道菜。没有、或不是数字，失败。
+    if item is None:
+        return "找不到这道菜"
+    if item.status is not ItemStatus.QUEUED:
+        return "这道菜不在待上槽队列"
+    item.status = ItemStatus.DONE # 这道菜已完成。
+    _stamp_if_done(order) # 标记订单已完成
+    return None # 返回None，不进行后续处理
