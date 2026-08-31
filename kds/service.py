@@ -142,10 +142,16 @@ class KitchenPass:
         items: list[dict],
         table_no: str | None = None,
         delivery_ref: str | None = None,
+        order_id:str | None = None,
     ) -> dict:
         ch = Channel(channel)
         table = (table_no or "").strip() or None
         ref = _norm_ref(delivery_ref) if delivery_ref else None
+        if order_id: # 如果订单id存在，则直接返回现有订单
+            existing = self.world.orders.get(order_id)
+            if existing:
+                return existing.to_dict() # 如果订单id存在，则直接返回现有订单
+        # 如果订单id不存在，则创建新订单
         if ch is Channel.DINE_IN and not table:
             raise ValueError("堂食必须填桌号")
         if ch is Channel.DELIVERY and not ref:
@@ -163,7 +169,7 @@ class KitchenPass:
 
         parsed = _parse_items(items)
         order = Order(
-            id=uuid4().hex[:10],
+            id= order_id or uuid4().hex[:10],
             channel=ch,
             items=parsed,
             table_no=table,

@@ -1,16 +1,19 @@
 from __future__ import annotations
-
+import os
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse,RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from learn.square_oauth import exchange_square_code,list_square_locations
 
 from kds.models import SlotKind,Channel
 from kds.service import KitchenPass
 from kds.store import Store
+from learn.fetch_square import fetch_square_kds_orders
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT.parent / "data" / "local"
@@ -59,11 +62,64 @@ async def pass_screen(request: Request):
 async def api_state():
     return kpass.snapshot()
 
+@app.get("/api/square/oauth/callback")
+async def api_square_oauth_callback(code:str | None = None,error:str | None = None):
+    try:
+        if error:
+            raise ValueError(error)
+        if not code:
+            raise ValueError("No code provided")
+        tokens = exchange_square_code(code) # 交换code为access_token
+        locs = list_square_locations(tokens.get("access_token") or "") # 获取店铺列表
+        first = locs[0] if locs else {} # 获取第一个店铺
+        loc = quote(str(first.get('id') or ''),safe='') # 店铺id quote:转义特殊字符比如? & =, safe:安全字符 safe='' 表示连 / 也编码
+        name = quote(str(first.get('name') or ''),safe='') # 店铺名称
+        return RedirectResponse(f"/ops?loc={loc}&name={name}",status_code=303)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+@app.get("/api/square/oauth/start")
+async def api_square_oauth_start():
+    try:
+        client_id = os.getenv("SQUARE_APPLICATION_ID")
+        square_connect_host = os.getenv("SQUARE_CONNECT_HOST")
+        square_redirect_uri = os.getenv("SQUARE_REDIRECT_URI")
+        if not client_id or not square_connect_host or not square_redirect_uri:
+            raise ValueError("请先 export SQUARE_APPLICATION_ID, SQUARE_CONNECT_HOST, SQUARE_REDIRECT_URI")
+        redirect = quote(square_redirect_uri, safe="")
+        return RedirectResponse(
+            f"{square_connect_host}/oauth2/authorize?client_id={client_id}&scope=ORDERS_READ+MERCHANT_PROFILE_READ&redirect_uri={redirect}"
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+
+@app.post("/api/orders/sync")
+async def api_sync_orders():
+    try:
+        incoming = fetch_square_kds_orders()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    for order in incoming:
+        try:
+            kpass.create_order(
+                order_id=order.get("id"),
+                channel=order.get("channel") or "dine_in",
+                items=order.get("items") or [],
+                table_no=order.get("table_no"),
+                delivery_ref=order.get("delivery_ref"),
+            )
+        except ValueError:
+            continue
+    await broadcast() # 同步后广播一次作用是更新前端状态
+    return {"message": "Orders synced successfully"}
 
 @app.post("/api/orders")
 async def api_create_order(body: dict[str, Any]):
     try:
         order = kpass.create_order(
+            order_id=body.get("id"),
             channel=body.get("channel") or "dine_in",
             items=body.get("items") or [],
             table_no=body.get("table_no"),
