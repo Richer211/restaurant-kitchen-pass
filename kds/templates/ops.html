@@ -73,6 +73,10 @@
       <div class="section-head">
         <h2 id="orders-title">进行中订单</h2>
         <div class="tab-bar">
+          <button type="button" class="primary" id="sync-square">同步Square</button>
+          <button type="button" class="primary" id="connect-square">连接Square</button>
+        </div>
+        <div class="tab-bar">
           <button type="button" class="tab on" data-order-tab="active">进行中</button>
           <button type="button" class="tab" data-order-tab="done">已完成</button>
         </div>
@@ -275,6 +279,19 @@
     document.getElementById("add-dish-row").addEventListener("click", () => {
       dishRowsEl.insertAdjacentHTML("beforeend", dishRowHtml());
     });
+
+    document.getElementById("sync-square").addEventListener("click", async () => {
+      try {
+        await KDS.api("/api/orders/sync", "POST", {});
+      } catch (err) { KDS.setError(errEl, err.message); }
+    });
+
+    document.getElementById("connect-square").addEventListener("click", async () => {
+      try {
+        window.location.href = "/api/square/oauth/start";
+      } catch (err) { KDS.setError(errEl, err.message); }
+    });
+
 
     document.body.addEventListener("click", async (e) => {
       const t = e.target.closest("button");
