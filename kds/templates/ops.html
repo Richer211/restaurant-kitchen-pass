@@ -167,13 +167,13 @@
 
     function itemDone(order, item) {
       if (item.status != "queued") return "";
-      return `<button type="button" class="ghost" data-skip-order="${order.id}" data-skip-item="${item.item_index}">划掉</button>`;
+      return `<button type="button" class="primary" data-skip-order="${order.id}" data-skip-item="${item.item_index}">划掉</button>`;
     }
 
     function itemDelete(order, item) {
       if (item.status === "done") return "";
       const indexes = (item.indexes || [item.item_index]).join(",");
-      return `<button type="button" class="ghost" data-del-order="${order.id}" data-del-indexes="${indexes}">删除</button>`;
+      return `<button type="button" class="primary" data-del-order="${order.id}" data-del-indexes="${indexes}">删除</button>`;
     }
 
     function clock(iso) {

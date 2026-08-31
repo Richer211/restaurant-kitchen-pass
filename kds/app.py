@@ -109,6 +109,7 @@ async def api_sync_orders():
                 items=order.get("items") or [],
                 table_no=order.get("table_no"),
                 delivery_ref=order.get("delivery_ref"),
+                square_state=order.get("square_state"),
             )
         except ValueError:
             continue

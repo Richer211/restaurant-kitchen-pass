@@ -5,7 +5,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>出餐屏</title>
-  <link rel="stylesheet" href="/static/app.css?v=7" />
+  <link rel="stylesheet" href="/static/app.css?v=8" />
 </head>
 
 <body>
@@ -38,10 +38,11 @@
       const face = ready ? "READY" : unexpected ? "UNEXPECTED" : "EMPTY";
       const order = (state.orders || []).find((o) => slot.binding && o.id === slot.binding.order_id);
       const act = order && order.channel === "delivery" ? "confirm" : "pickup";
-      const btn = ready ? `<button class="danger" type="button" data-act="${act}" data-slot="${slot.id}">已取</button>` : "";
+      const btn = ready ? `<button class="danger pass-pickup" type="button" data-act="${act}" data-slot="${slot.id}">已取</button>` : "";
       return `<div class="pass-card ${face}">
         <div class="pass-head"><span class="pass-id">${slot.id}</span><span class="pass-status">${statusZh[slot.status] || slot.status}</span></div>
-        <div class="pass-body">${btn}${kicker}${headline}${KDS.linesHtml(d.lines)}${hint}</div>
+        <div class="pass-body">${kicker}${headline}${KDS.linesHtml(d.lines)}${hint}</div>
+        ${btn}
       </div>`;
     }
     function render(state) {

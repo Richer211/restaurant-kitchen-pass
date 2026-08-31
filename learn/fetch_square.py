@@ -7,6 +7,7 @@ import os
 import json
 import urllib.request
 import urllib.error
+from datetime import datetime, timedelta, timezone
 
 
 def fetch_square_kds_orders():
@@ -24,18 +25,40 @@ def fetch_square_kds_orders():
     if not token or not location_id:
         raise ValueError("请先 export SQUARE_ACCESS_TOKEN 和 SQUARE_LOCATION_ID")
 
+    start_at = (datetime.now(timezone.utc) - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
     url = f"{square_connect_host}/v2/orders/search"
-    body = json.dumps({"location_ids":[location_id]}).encode()
+    body = json.dumps({
+        "location_ids": [location_id],
+        "limit": 100,
+        "query": {
+            "filter": {
+                "date_time_filter": {"created_at": {"start_at": start_at}},
+            },
+            "sort": {"sort_field": "CREATED_AT", "sort_order": "DESC"},
+        },
+    }).encode()
     req = urllib.request.Request(url, data=body, method="POST")
     req.add_header("Authorization", f"Bearer {token}")
     req.add_header("Content-Type", "application/json")
-    req.add_header("Square-Version","2025-01-23")
-    with urllib.request.urlopen(req) as resp:
+    req.add_header("Square-Version", "2025-01-23")
+    try:
+        with urllib.request.urlopen(req) as resp:
             data = json.loads(resp.read().decode())
+    except urllib.error.HTTPError as e:
+        raise ValueError(e.read().decode()[:400]) from e
     orders = data.get("orders") or []
     result = []
     for square_order in orders:
-        result.append(square_to_kds_order(square_order))
+        state = str(square_order.get("state") or "").upper()
+        if state in ("CANCELED", "DRAFT"):
+            continue
+        try:
+            converted = square_to_kds_order(square_order)
+        except ValueError:
+            continue
+        if not converted.get("items"):
+            continue
+        result.append(converted)
     return result
 
 if __name__ == "__main__":
@@ -53,5 +76,3 @@ if __name__ == "__main__":
         except urllib.error.HTTPError as e:
             print(e.read().decode())
             continue
-
-    
