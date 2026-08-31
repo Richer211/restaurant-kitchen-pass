@@ -24,18 +24,26 @@ def square_to_kds_order(order):
     channel = "delivery" if is_delivery else "dine_in"
     for item in line_items:
         name = item.get('name') or ''
-        qty = int(item.get('quantity') or 0)
+        try:
+            qty_raw = float(item.get('quantity') or 0)
+        except (TypeError, ValueError):
+            qty_raw = 0
+        if qty_raw <= 0 or not name:
+            continue
+        qty = max(1, int(qty_raw))
         items.append({
             'name': name,
             'qty': qty,
             'note':""
         })
+    square_state = str(order.get('state') or 'OPEN').upper()
     if is_delivery:
         kds_order = {
             'id': order_id,
             'channel': channel,
             'delivery_ref': delivery_ref,
             'items': items,
+            'square_state': square_state,
         }
     else:
         kds_order = {
@@ -43,6 +51,7 @@ def square_to_kds_order(order):
             'channel': channel,
             'table_no': table_no,
             'items': items,
+            'square_state': square_state,
         }
     return kds_order
 

@@ -37,6 +37,57 @@ def test_create_order_rejects_active_duplicate(tmp_path: Path):
         assert "加菜" in str(exc)
 
 
+def test_square_ids_can_share_table_name(tmp_path: Path):
+    kpass = KitchenPass(Store(tmp_path / "t.sqlite"))
+    first = kpass.create_order(
+        "dine_in",
+        [{"name": "薄皮包子"}],
+        table_no="Take Away 1",
+        order_id="sq-old",
+    )
+    second = kpass.create_order(
+        "dine_in",
+        [{"name": "Lampung"}],
+        table_no="Take Away 1",
+        order_id="sq-new",
+    )
+    assert first["id"] == "sq-old"
+    assert second["id"] == "sq-new"
+    assert second["table_no"] != first["table_no"]
+    assert len(kpass.snapshot()["active_orders"]) == 2
+
+
+def test_square_completed_lands_in_done_tab(tmp_path: Path):
+    kpass = KitchenPass(Store(tmp_path / "t.sqlite"))
+    paid = kpass.create_order(
+        "dine_in",
+        [{"name": "烤包子"}],
+        table_no="T4",
+        order_id="sq-paid",
+        square_state="COMPLETED",
+    )
+    assert paid["completed_at"]
+    assert all(i["status"] == "done" for i in paid["items"])
+    snap = kpass.snapshot()
+    assert snap["active_orders"] == []
+    assert snap["done_orders"][0]["id"] == "sq-paid"
+
+
+def test_square_paid_moves_existing_active_order(tmp_path: Path):
+    kpass = KitchenPass(Store(tmp_path / "t.sqlite"))
+    kpass.create_order("dine_in", [{"name": "烤包子"}], table_no="T4", order_id="sq-paid")
+    kpass.create_order(
+        "dine_in",
+        [{"name": "烤包子"}],
+        table_no="T4",
+        order_id="sq-paid",
+        square_state="COMPLETED",
+    )
+    snap = kpass.snapshot()
+    assert snap["active_orders"] == []
+    assert snap["done_orders"][0]["id"] == "sq-paid"
+
+
 def test_add_dishes_to_dine_in(tmp_path: Path):
     kpass = KitchenPass(Store(tmp_path / "t.sqlite"))
     order = kpass.create_order("dine_in", [{"name": "虾多士"}], table_no="001")

@@ -136,6 +136,29 @@ class KitchenPass:
                     continue
                 self._merge_order_into(keeper, other, stack_delivery=stack_delivery)
 
+    def _complete_from_square(self, order: Order) -> None:
+        for slot in self._slots_for_order(order.id):
+            vacate_slot(slot)
+        for item in order.items:
+            item.status = ItemStatus.DONE
+        if not order.completed_at:
+            order.completed_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+    def _merge_square_items(self, order: Order, items: list[dict]) -> None:
+        incoming = _parse_items(items, start_index=order.next_index())
+        have: dict[str, int] = {}
+        for item in order.items:
+            have[item.name] = have.get(item.name, 0) + max(item.qty, 1)
+        extras: list[OrderItem] = []
+        for item in incoming:
+            left = have.get(item.name, 0)
+            if left > 0:
+                have[item.name] = left - 1
+                continue
+            extras.append(item)
+        if extras:
+            order.items.extend(extras)
+
     def create_order(
         self,
         channel: str,
@@ -143,38 +166,54 @@ class KitchenPass:
         table_no: str | None = None,
         delivery_ref: str | None = None,
         order_id:str | None = None,
+        square_state: str | None = None,
     ) -> dict:
         ch = Channel(channel)
         table = (table_no or "").strip() or None
         ref = _norm_ref(delivery_ref) if delivery_ref else None
-        if order_id: # 如果订单id存在，则直接返回现有订单
+        paid = (square_state or "").upper() == "COMPLETED"
+        if order_id:
             existing = self.world.orders.get(order_id)
             if existing:
-                return existing.to_dict() # 如果订单id存在，则直接返回现有订单
-        # 如果订单id不存在，则创建新订单
+                if paid:
+                    self._complete_from_square(existing)
+                else:
+                    self._merge_square_items(existing, items)
+                self.store.save(self.world)
+                return existing.to_dict()
         if ch is Channel.DINE_IN and not table:
             raise ValueError("堂食必须填桌号")
         if ch is Channel.DELIVERY and not ref:
             raise ValueError("外卖必须填单号")
         if not items:
             raise ValueError("至少一道菜")
-        if ch is Channel.DINE_IN:
-            existing = self._active_dine_in(table or "")
-            if existing:
-                raise ValueError(f"桌 {existing.table_no} 已有进行中订单，请用加菜")
-        if ch is Channel.DELIVERY:
-            existing = self._active_delivery(ref or "")
-            if existing:
-                raise ValueError(f"{existing.label()} 已有进行中订单，请用加菜")
+        if not order_id:
+            if ch is Channel.DINE_IN:
+                existing = self._active_dine_in(table or "")
+                if existing:
+                    raise ValueError(f"桌 {existing.table_no} 已有进行中订单，请用加菜")
+            if ch is Channel.DELIVERY:
+                existing = self._active_delivery(ref or "")
+                if existing:
+                    raise ValueError(f"{existing.label()} 已有进行中订单，请用加菜")
+        elif ch is Channel.DINE_IN and table and self._active_dine_in(table):
+            table = f"{table} · {order_id[-4:]}"
+        elif ch is Channel.DELIVERY and ref and self._active_delivery(ref):
+            ref = f"{ref} · {order_id[-4:]}"
 
         parsed = _parse_items(items)
+        if paid:
+            for item in parsed:
+                item.status = ItemStatus.DONE
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         order = Order(
             id= order_id or uuid4().hex[:10],
             channel=ch,
             items=parsed,
             table_no=table,
             delivery_ref=ref,
-            created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            created_at=now,
+            completed_at=now if paid else "",
         )
         self.world.orders[order.id] = order
         self.store.save(self.world)
