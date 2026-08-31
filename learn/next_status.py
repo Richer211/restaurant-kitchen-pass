@@ -22,3 +22,4 @@ print(stable_report(["occupied", "occupied", "occupied"], 3)) #occupied
 print(stable_report(["empty", "occupied", "occupied", "occupied"], 3)) #occupied
 print(stable_report(["empty", "occupied", "empty", "occupied"], 3)) #None
 print(stable_report(["empty", "empty", "empty"], 3)) #empty
+
