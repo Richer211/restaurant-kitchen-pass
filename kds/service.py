@@ -171,7 +171,8 @@ class KitchenPass:
         ch = Channel(channel)
         table = (table_no or "").strip() or None
         ref = _norm_ref(delivery_ref) if delivery_ref else None
-        paid = (square_state or "").upper() == "COMPLETED"
+        state = (square_state or "").upper()
+        paid = state in ("COMPLETED", "CANCELED")
         if order_id:
             existing = self.world.orders.get(order_id)
             if existing:
@@ -181,6 +182,8 @@ class KitchenPass:
                     self._merge_square_items(existing, items)
                 self.store.save(self.world)
                 return existing.to_dict()
+            if state == "CANCELED":
+                return {"id": order_id, "skipped": True}
         if ch is Channel.DINE_IN and not table:
             raise ValueError("堂食必须填桌号")
         if ch is Channel.DELIVERY and not ref:

@@ -5,55 +5,39 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>出餐屏</title>
-  <link rel="stylesheet" href="/static/app.css?v=8" />
+  <link rel="stylesheet" href="/static/app.css?v=14" />
 </head>
 
 <body>
   <div class="top">
     <strong>出餐屏</strong>
+    <span class="muted">可取 · 拿走哪盘点哪条已取</span>
   </div>
-  <div class="pass-wrap">
-    <section class="pass-section pass-dine">
-      <h2>A</h2>
-      <div class="dine-grid" id="dine"></div>
-    </section>
-    <section class="pass-section pass-delivery">
-      <h2>B</h2>
-      <div class="delivery-grid" id="delivery"></div>
-    </section>
-  </div>
-  <script src="/static/app.js?v=4"></script>
+  <div class="pass-ready" id="ready"></div>
+  <script src="/static/app.js?v=5"></script>
   <script>
-    const statusZh = { EMPTY: "空闲", WAITING: "空闲", READY: "可取", UNEXPECTED: "未绑定有菜", PICKED_UP: "已取" };
-    function card(slot, state) {
-      const ready = slot.status === "READY";
-      const unexpected = slot.status === "UNEXPECTED";
-      const show = ready || unexpected;
-      const d = show ? (slot.display || {}) : {};
-      const hint = ready && slot.hint === "looks_empty_confirm_delivery"
-        ? "<div class='pass-hint'>看起来空了，请在操作页确认结束</div>"
-        : "";
-      const kicker = d.kicker ? `<div class="pass-kicker">${d.kicker}</div>` : "";
-      const headline = d.headline ? `<div class="pass-headline">${d.headline}</div>` : "";
-      const face = ready ? "READY" : unexpected ? "UNEXPECTED" : "EMPTY";
-      const order = (state.orders || []).find((o) => slot.binding && o.id === slot.binding.order_id);
-      const act = order && order.channel === "delivery" ? "confirm" : "pickup";
-      const btn = ready ? `<button class="danger pass-pickup" type="button" data-act="${act}" data-slot="${slot.id}">已取</button>` : "";
-      return `<div class="pass-card ${face}">
-        <div class="pass-head"><span class="pass-id">${slot.id}</span><span class="pass-status">${statusZh[slot.status] || slot.status}</span></div>
-        <div class="pass-body">${kicker}${headline}${KDS.linesHtml(d.lines)}${hint}</div>
-        ${btn}
-      </div>`;
-    }
     function render(state) {
-      document.getElementById("dine").innerHTML = state.slots.filter((s) => s.id === "A").map((s) => card(s, state)).join("");
-      document.getElementById("delivery").innerHTML = state.slots.filter((s) => s.id === "B").map((s) => card(s, state)).join("");
+      const rows = state.pass_items || [];
+      const el = document.getElementById("ready");
+      if (!rows.length) {
+        el.innerHTML = "<p class='pass-empty'>出餐台空闲</p>";
+        return;
+      }
+      el.innerHTML = `<div class="pass-ready-head"><span>桌号</span><span>菜名</span><span>数量</span><span></span></div>` + rows.map((row) => `
+        <div class="pass-row">
+          <div class="tbl">${row.label}</div>
+          <div class="dish">${row.name}</div>
+          <div class="qty">x ${row.qty}</div>
+          <button class="danger pass-pickup" type="button" data-pick-order="${row.order_id}" data-pick-indexes="${(row.indexes || [row.item_index]).join(",")}">已取</button>
+        </div>`).join("");
     }
     document.addEventListener("click", async (e) => {
-      const t = e.target.closest("[data-act]");
+      const t = e.target.closest("[data-pick-order]");
       if (!t) return;
-      if (t.dataset.act === "pickup") await KDS.api(`/api/slots/${t.dataset.slot}/pickup`, "POST", {});
-      if (t.dataset.act === "confirm") await KDS.api(`/api/slots/${t.dataset.slot}/confirm-delivery`, "POST", {});
+      await KDS.api("/api/items/pickup", "POST", {
+        order_id: t.dataset.pickOrder,
+        item_indexes: t.dataset.pickIndexes.split(",").map(Number),
+      });
     });
     KDS.connectState(render);
   </script>

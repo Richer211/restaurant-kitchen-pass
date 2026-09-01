@@ -10,7 +10,7 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 
 
-def fetch_square_kds_orders():
+def _square_auth():
     path = Path(__file__).resolve().parent.parent / "data" / "local" / "square_oauth.json"
     token = None
     square_connect_host = os.environ.get("SQUARE_CONNECT_HOST")
@@ -24,7 +24,36 @@ def fetch_square_kds_orders():
     location_id = os.environ.get("SQUARE_LOCATION_ID")
     if not token or not location_id:
         raise ValueError("请先 export SQUARE_ACCESS_TOKEN 和 SQUARE_LOCATION_ID")
+    return square_connect_host, token, location_id
 
+
+def _square_request(url, token, body):
+    req = urllib.request.Request(url, data=body, method="POST")
+    req.add_header("Authorization", f"Bearer {token}")
+    req.add_header("Content-Type", "application/json")
+    req.add_header("Square-Version", "2025-01-23")
+    try:
+        with urllib.request.urlopen(req) as resp:
+            return json.loads(resp.read().decode())
+    except urllib.error.HTTPError as e:
+        raise ValueError(e.read().decode()[:400]) from e
+
+
+def _convert_square_order(square_order, require_items=True):
+    state = str(square_order.get("state") or "").upper()
+    if state == "DRAFT":
+        return None
+    try:
+        converted = square_to_kds_order(square_order)
+    except ValueError:
+        return None
+    if require_items and not converted.get("items"):
+        return None
+    return converted
+
+
+def fetch_square_kds_orders():
+    square_connect_host, token, location_id = _square_auth()
     start_at = (datetime.now(timezone.utc) - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
     url = f"{square_connect_host}/v2/orders/search"
     body = json.dumps({
@@ -37,28 +66,32 @@ def fetch_square_kds_orders():
             "sort": {"sort_field": "CREATED_AT", "sort_order": "DESC"},
         },
     }).encode()
-    req = urllib.request.Request(url, data=body, method="POST")
-    req.add_header("Authorization", f"Bearer {token}")
-    req.add_header("Content-Type", "application/json")
-    req.add_header("Square-Version", "2025-01-23")
-    try:
-        with urllib.request.urlopen(req) as resp:
-            data = json.loads(resp.read().decode())
-    except urllib.error.HTTPError as e:
-        raise ValueError(e.read().decode()[:400]) from e
-    orders = data.get("orders") or []
+    data = _square_request(url, token, body)
     result = []
-    for square_order in orders:
-        state = str(square_order.get("state") or "").upper()
-        if state in ("CANCELED", "DRAFT"):
-            continue
-        try:
-            converted = square_to_kds_order(square_order)
-        except ValueError:
-            continue
-        if not converted.get("items"):
-            continue
-        result.append(converted)
+    for square_order in data.get("orders") or []:
+        converted = _convert_square_order(square_order)
+        if converted:
+            result.append(converted)
+    return result
+
+
+def fetch_square_orders_by_ids(order_ids):
+    ids = [oid for oid in order_ids if oid]
+    if not ids:
+        return []
+    square_connect_host, token, location_id = _square_auth()
+    url = f"{square_connect_host}/v2/orders/batch-retrieve"
+    result = []
+    for start in range(0, len(ids), 100):
+        chunk = ids[start:start + 100]
+        data = _square_request(url, token, json.dumps({
+            "location_id": location_id,
+            "order_ids": chunk,
+        }).encode())
+        for square_order in data.get("orders") or []:
+            converted = _convert_square_order(square_order, require_items=False)
+            if converted:
+                result.append(converted)
     return result
 
 if __name__ == "__main__":
