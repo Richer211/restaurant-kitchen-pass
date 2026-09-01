@@ -1,5 +1,7 @@
 from __future__ import annotations
+import asyncio
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -9,10 +11,10 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from learn.square_oauth import exchange_square_code,list_square_locations
 
-from kds.models import SlotKind,Channel
+from kds.models import Channel, ItemStatus, SlotKind
 from kds.service import KitchenPass
 from kds.store import Store
-from learn.fetch_square import fetch_square_kds_orders
+from learn.fetch_square import fetch_square_kds_orders, fetch_square_orders_by_ids
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent
@@ -22,10 +24,18 @@ app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 templates = Jinja2Templates(directory=str(ROOT / "templates"))
 kpass = KitchenPass(Store(DATA_DIR / "kds.sqlite"))
 subscribers: set[WebSocket] = set()
+SQUARE_SYNC_SEC = 45
+square_sync: dict[str, Any] = {"at": "", "ok": True, "error": ""}
+
+
+def public_snapshot() -> dict[str, Any]:
+    snap = kpass.snapshot()
+    snap["square_sync"] = dict(square_sync)
+    return snap
 
 
 async def broadcast() -> None:
-    snap = kpass.snapshot()
+    snap = public_snapshot()
     stale: list[WebSocket] = []
     for ws in subscribers:
         try:
@@ -41,6 +51,27 @@ def mutate(name: str, payload: dict[str, Any] | None = None) -> dict:
         return kpass.dispatch(name, payload)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def item_indexes(body: dict[str, Any], fallback: int | None = None) -> list[int]:
+    raw = body.get("item_indexes")
+    if raw not in (None, []):
+        try:
+            return [int(i) for i in raw]
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail="缺少 item_index") from exc
+    value = fallback if fallback is not None else body.get("item_index")
+    try:
+        return [int(value)]
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="缺少 item_index") from exc
+
+
+def mutate_items(name: str, order_id: str, indexes: list[int]) -> dict:
+    last = kpass.snapshot()
+    for item_index in indexes:
+        last = mutate(name, {"order_id": order_id, "item_index": item_index})
+    return last
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -60,7 +91,7 @@ async def pass_screen(request: Request):
 
 @app.get("/api/state")
 async def api_state():
-    return kpass.snapshot()
+    return public_snapshot()
 
 @app.get("/api/square/oauth/callback")
 async def api_square_oauth_callback(code:str | None = None,error:str | None = None):
@@ -95,12 +126,7 @@ async def api_square_oauth_start():
 
 
 
-@app.post("/api/orders/sync")
-async def api_sync_orders():
-    try:
-        incoming = fetch_square_kds_orders()
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+def ingest_square_orders(incoming: list[dict[str, Any]]) -> None:
     for order in incoming:
         try:
             kpass.create_order(
@@ -113,7 +139,54 @@ async def api_sync_orders():
             )
         except ValueError:
             continue
-    await broadcast() # 同步后广播一次作用是更新前端状态
+
+
+def active_square_ids() -> list[str]:
+    return [
+        order.id
+        for order in kpass.world.orders.values()
+        if order.is_active() and len(order.id) >= 20
+    ]
+
+
+async def run_square_sync() -> None:
+    incoming = await asyncio.to_thread(fetch_square_kds_orders)
+    stale = await asyncio.to_thread(fetch_square_orders_by_ids, active_square_ids())
+    by_id = {order.get("id"): order for order in incoming if order.get("id")}
+    for order in stale:
+        if order.get("id"):
+            by_id[order["id"]] = order
+    ingest_square_orders(list(by_id.values()))
+    square_sync["at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    square_sync["ok"] = True
+    square_sync["error"] = ""
+    await broadcast()
+
+
+async def square_sync_loop() -> None:
+    await asyncio.sleep(3)
+    while True:
+        try:
+            await run_square_sync()
+        except Exception as exc:
+            square_sync["at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            square_sync["ok"] = False
+            square_sync["error"] = str(exc)[:120]
+            await broadcast()
+        await asyncio.sleep(SQUARE_SYNC_SEC)
+
+
+@app.on_event("startup")
+async def start_square_sync() -> None:
+    asyncio.create_task(square_sync_loop())
+
+
+@app.post("/api/orders/sync")
+async def api_sync_orders():
+    try:
+        await run_square_sync()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"message": "Orders synced successfully"}
 
 @app.post("/api/orders")
@@ -196,10 +269,44 @@ async def api_pickup(slot_id: str):
     return snap
 
 @app.post("/api/orders/{order_id}/items/{item_index}/done")
-async def api_markitemdone(order_id: str, item_index: int):
-    snap = mutate("MarkItemDone", {"order_id": order_id,"item_index":item_index})
+async def api_markitemdone(order_id: str, item_index: int, body: dict[str, Any] | None = None):
+    snap = mutate_items("MarkItemDone", order_id, item_indexes(body or {}, item_index))
     await broadcast()
     return snap
+
+
+@app.post("/api/items/serve")
+async def api_serve_item(body: dict[str, Any]):
+    snap = mutate_items("ServeToPass", str(body.get("order_id") or ""), item_indexes(body))
+    await broadcast()
+    return snap
+
+
+@app.post("/api/items/return")
+async def api_return_item(body: dict[str, Any]):
+    snap = mutate_items("ReturnFromPass", str(body.get("order_id") or ""), item_indexes(body))
+    await broadcast()
+    return snap
+
+
+@app.post("/api/items/pickup")
+async def api_pickup_item(body: dict[str, Any]):
+    snap = mutate_items("PickupItem", str(body.get("order_id") or ""), item_indexes(body))
+    await broadcast()
+    return snap
+
+
+@app.post("/api/orders/{order_id}/serve-all")
+async def api_serve_all(order_id: str):
+    order = kpass.world.orders.get(order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="找不到订单")
+    queued = [item.index for item in order.items if item.status is ItemStatus.QUEUED]
+    last = kpass.snapshot()
+    for item_index in queued:
+        last = mutate("ServeToPass", {"order_id": order_id, "item_index": item_index})
+    await broadcast()
+    return last
 
 
 @app.post("/api/slots/{slot_id}/confirm-delivery")
@@ -245,7 +352,7 @@ async def websocket_state(ws: WebSocket):
     await ws.accept()
     subscribers.add(ws)
     try:
-        await ws.send_json({"type": "state", "payload": kpass.snapshot()})
+        await ws.send_json({"type": "state", "payload": public_snapshot()})
         while True:
             await ws.receive_text()
     except WebSocketDisconnect:

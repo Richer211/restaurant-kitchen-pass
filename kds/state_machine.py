@@ -61,6 +61,12 @@ def _apply(world: World, name: EventName, payload: dict[str, Any]) -> str | None
         return _vision_offline(world, payload)
     if name == "MarkItemDone":
         return _mark_item_done(world, payload)
+    if name == "ServeToPass":
+        return _serve_to_pass(world, payload)
+    if name == "ReturnFromPass":
+        return _return_from_pass(world, payload)
+    if name == "PickupItem":
+        return _pickup_item(world, payload)
     return f"未知事件: {name}"
 
 
@@ -347,3 +353,65 @@ def _mark_item_done(world:World, payload: dict[str,Any]) -> str | None:
     item.status = ItemStatus.DONE # 这道菜已完成。
     _stamp_if_done(order) # 标记订单已完成
     return None # 返回None，不进行后续处理
+
+
+def _order_item(world: World, payload: dict[str, Any]):
+    order_id = payload.get("order_id")
+    try:
+        item_index = int(payload.get("item_index"))
+    except (TypeError, ValueError):
+        return None, None, "缺少 item_index"
+    order = world.orders.get(order_id)
+    if order is None:
+        return None, None, "找不到订单"
+    item = next((i for i in order.items if i.index == item_index), None)
+    if item is None:
+        return None, None, "找不到这道菜"
+    return order, item, None
+
+
+def _vacate_item(world: World, order_id: str, item_index: int) -> None:
+    for slot in list(world.slots.values()):
+        binding = slot.binding
+        if binding is None or binding.order_id != order_id:
+            continue
+        if binding.item_index == item_index:
+            vacate_slot(slot)
+
+
+def _serve_to_pass(world: World, payload: dict[str, Any]) -> str | None:
+    order, item, err = _order_item(world, payload)
+    if err:
+        return err
+    if item.status is not ItemStatus.QUEUED:
+        return "这道菜不在待做"
+    item.status = ItemStatus.ON_SLOT
+    return None
+
+
+def _return_from_pass(world: World, payload: dict[str, Any]) -> str | None:
+    order, item, err = _order_item(world, payload)
+    if err:
+        return err
+    if item.status is not ItemStatus.ON_SLOT:
+        return "这道菜不在出餐台"
+    _vacate_item(world, order.id, item.index)
+    item.status = ItemStatus.QUEUED
+    return None
+
+
+def _pickup_item(world: World, payload: dict[str, Any]) -> str | None:
+    order, item, err = _order_item(world, payload)
+    if err:
+        return err
+    if item.status is not ItemStatus.ON_SLOT:
+        return "这道菜还不能已取"
+    _vacate_item(world, order.id, item.index)
+    item.status = ItemStatus.DONE
+    world.last_flash = {
+        "slot_id": None,
+        "title": f"{order.label()} · {item.name}",
+        "kind": "dine_in" if order.channel is Channel.DINE_IN else "delivery",
+    }
+    _stamp_if_done(order)
+    return None

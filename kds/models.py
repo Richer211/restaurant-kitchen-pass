@@ -155,6 +155,7 @@ class World: # 世界，订单，槽，最后闪烁。
             "done_orders": done_orders_view(self),
             "queued_dine_in": queued_dine,
             "queued_delivery": queued_delivery,
+            "pass_items": pass_items_view(self),
             "last_flash": self.last_flash,
         }
 
@@ -228,6 +229,35 @@ def done_orders_view(world: World) -> list[dict[str, Any]]:
     done = [order for order in world.orders.values() if order.items and not order.is_active()]
     done.sort(key=lambda o: o.completed_at or o.created_at, reverse=True)
     return [order_board_row(world, order) for order in done]
+
+
+def pass_items_view(world: World) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    index: dict[tuple[str, str, str], int] = {}
+    for order in world.orders.values():
+        for item in order.items:
+            if item.status is not ItemStatus.ON_SLOT:
+                continue
+            key = (order.id, item.name, item.note or "")
+            if key not in index:
+                index[key] = len(rows)
+                rows.append(
+                    {
+                        "order_id": order.id,
+                        "item_index": item.index,
+                        "indexes": [item.index],
+                        "label": order.label(),
+                        "name": item.name,
+                        "qty": max(item.qty, 1),
+                        "note": item.note or "",
+                        "channel": order.channel.value,
+                    }
+                )
+                continue
+            row = rows[index[key]]
+            row["qty"] += max(item.qty, 1)
+            row["indexes"].append(item.index)
+    return rows
 
 
 def grouped_dish_lines(items: list[OrderItem]) -> list[dict[str, Any]]:
@@ -307,5 +337,8 @@ EventName = Literal[
     "OccupiedStable",
     "EmptyStable",
     "VisionOffline",
-    "MarkItemDone"
+    "MarkItemDone",
+    "ServeToPass",
+    "ReturnFromPass",
+    "PickupItem",
 ]

@@ -73,6 +73,45 @@ def test_square_completed_lands_in_done_tab(tmp_path: Path):
     assert snap["done_orders"][0]["id"] == "sq-paid"
 
 
+def test_square_completed_closes_existing_without_new_items(tmp_path: Path):
+    kpass = KitchenPass(Store(tmp_path / "t.sqlite"))
+    kpass.create_order("dine_in", [{"name": "羊肉串", "qty": 2}], table_no="T8", order_id="sq-old-open")
+    kpass.create_order(
+        "dine_in",
+        [],
+        table_no="T8",
+        order_id="sq-old-open",
+        square_state="COMPLETED",
+    )
+    snap = kpass.snapshot()
+    assert snap["active_orders"] == []
+    assert snap["done_orders"][0]["id"] == "sq-old-open"
+
+
+def test_square_canceled_moves_existing_active_order(tmp_path: Path):
+    kpass = KitchenPass(Store(tmp_path / "t.sqlite"))
+    kpass.create_order("dine_in", [{"name": "烤包子"}], table_no="T4", order_id="sq-cancel")
+    skipped = kpass.create_order(
+        "dine_in",
+        [{"name": "烤包子"}],
+        table_no="T9",
+        order_id="sq-never-seen",
+        square_state="CANCELED",
+    )
+    assert skipped.get("skipped")
+    kpass.create_order(
+        "dine_in",
+        [{"name": "烤包子"}],
+        table_no="T4",
+        order_id="sq-cancel",
+        square_state="CANCELED",
+    )
+    snap = kpass.snapshot()
+    assert snap["active_orders"] == []
+    assert snap["done_orders"][0]["id"] == "sq-cancel"
+    assert "sq-never-seen" not in kpass.world.orders
+
+
 def test_square_paid_moves_existing_active_order(tmp_path: Path):
     kpass = KitchenPass(Store(tmp_path / "t.sqlite"))
     kpass.create_order("dine_in", [{"name": "烤包子"}], table_no="T4", order_id="sq-paid")
