@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.responses import HTMLResponse,RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from learn.square_oauth import exchange_square_code,list_square_locations
+from learn.square_oauth import exchange_square_code, list_square_locations, square_token_expires_at
 
 from kds.models import Channel, ItemStatus, SlotKind
 from kds.service import KitchenPass
@@ -24,8 +24,25 @@ app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 templates = Jinja2Templates(directory=str(ROOT / "templates"))
 kpass = KitchenPass(Store(DATA_DIR / "kds.sqlite"))
 subscribers: set[WebSocket] = set()
-SQUARE_SYNC_SEC = 45
-square_sync: dict[str, Any] = {"at": "", "ok": True, "error": ""}
+SQUARE_SYNC_SEC = 5
+square_sync: dict[str, Any] = {"at": "", "ok": True, "error": "", "token_expires_at": ""}
+
+
+@app.middleware("http")
+async def no_store_ui(request: Request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path in ("/", "/ops", "/pass") or path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
+
+def _stamp_square_sync(ok: bool, error: str = "") -> None:
+    square_sync["at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    square_sync["ok"] = ok
+    square_sync["error"] = error
+    square_sync["token_expires_at"] = square_token_expires_at()
 
 
 def public_snapshot() -> dict[str, Any]:
@@ -74,19 +91,26 @@ def mutate_items(name: str, order_id: str, indexes: list[int]) -> dict:
     return last
 
 
+def html_page(request: Request, name: str, context: dict[str, Any]) -> HTMLResponse:
+    resp = templates.TemplateResponse(request, name, context)
+    resp.headers["Cache-Control"] = "no-store, max-age=0"
+    resp.headers["Pragma"] = "no-cache"
+    return resp
+
+
 @app.get("/", response_class=HTMLResponse)
 async def root(request: Request):
-    return templates.TemplateResponse(request, "ops.html", {"title": "操作"})
+    return html_page(request, "ops.html", {"title": "操作"})
 
 
 @app.get("/ops", response_class=HTMLResponse)
 async def ops(request: Request):
-    return templates.TemplateResponse(request, "ops.html", {"title": "操作"})
+    return html_page(request, "ops.html", {"title": "操作"})
 
 
 @app.get("/pass", response_class=HTMLResponse)
 async def pass_screen(request: Request):
-    return templates.TemplateResponse(request, "pass.html", {"title": "出餐屏"})
+    return html_page(request, "pass.html", {"title": "出餐屏"})
 
 
 @app.get("/api/state")
@@ -119,7 +143,7 @@ async def api_square_oauth_start():
             raise ValueError("请先 export SQUARE_APPLICATION_ID, SQUARE_CONNECT_HOST, SQUARE_REDIRECT_URI")
         redirect = quote(square_redirect_uri, safe="")
         return RedirectResponse(
-            f"{square_connect_host}/oauth2/authorize?client_id={client_id}&scope=ORDERS_READ+MERCHANT_PROFILE_READ&redirect_uri={redirect}"
+            f"{square_connect_host}/oauth2/authorize?client_id={client_id}&scope=ORDERS_READ+MERCHANT_PROFILE_READ+ITEMS_READ&redirect_uri={redirect}"
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -157,9 +181,7 @@ async def run_square_sync() -> None:
         if order.get("id"):
             by_id[order["id"]] = order
     ingest_square_orders(list(by_id.values()))
-    square_sync["at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    square_sync["ok"] = True
-    square_sync["error"] = ""
+    _stamp_square_sync(True)
     await broadcast()
 
 
@@ -169,9 +191,7 @@ async def square_sync_loop() -> None:
         try:
             await run_square_sync()
         except Exception as exc:
-            square_sync["at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-            square_sync["ok"] = False
-            square_sync["error"] = str(exc)[:120]
+            _stamp_square_sync(False, str(exc)[:120])
             await broadcast()
         await asyncio.sleep(SQUARE_SYNC_SEC)
 

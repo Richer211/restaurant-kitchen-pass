@@ -1,9 +1,9 @@
-from __future__ import annotations
+from __future__ import annotations 
 
-import copy
-from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Any
+import copy # 用于深拷贝
+from dataclasses import dataclass # 用于定义数据类
+from datetime import datetime, timezone # 用于处理日期和时间
+from typing import Any # 用于定义类型
 
 from kds.models import (
     Binding,
@@ -400,18 +400,27 @@ def _return_from_pass(world: World, payload: dict[str, Any]) -> str | None:
     return None
 
 
+'''
+这段函数的对应的场景是服务员在/pass点了可取，成功的话，这道菜就变成done.
+若它是这张单最后一道，再给整单盖完成时间戳，失败则一句中文，菜不动。
+'''
 def _pickup_item(world: World, payload: dict[str, Any]) -> str | None:
+    #_order_item 服务员点击可取时只带了order_id + item_index,不是菜名，去厨房快照里把那张单里那道菜找出来。
     order, item, err = _order_item(world, payload)
-    if err:
+    if err: # 找不到就直接带回一句err
         return err
     if item.status is not ItemStatus.ON_SLOT:
         return "这道菜还不能已取"
-    _vacate_item(world, order.id, item.index)
+    _vacate_item(world, order.id, item.index) # 如果这道菜曾经绑在某个物理槽上，这里把槽清空，没有绑槽时，这个循环什么也不改。
     item.status = ItemStatus.DONE
-    world.last_flash = {
-        "slot_id": None,
-        "title": f"{order.label()} · {item.name}",
-        "kind": "dine_in" if order.channel is Channel.DINE_IN else "delivery",
+    '''
+    apply 下一次处理按钮时，会先把 last_flash 清掉，所以它是 一次性备忘，不是长期状态。
+    没有这几行，已取照样能完成；没有它只是少了「闪一下给谁看」这份提示数据。
+    '''
+    world.last_flash = { # 可以把它想成出餐屏上闪一下的提示，不是 queued / on_slot / done 里的任何一格。
+        "slot_id": None, # 现在按「这道菜」已取，不绑死 A 或 B。
+        "title": f"{order.label()} · {item.name}", # 显示订单号和菜名。
+        "kind": "dine_in" if order.channel is Channel.DINE_IN else "delivery", # 堂食还是外卖，方便以后屏上用不同样式
     }
-    _stamp_if_done(order)
+    _stamp_if_done(order) # 最后这道菜变成done，再给它盖一个完成时间戳。
     return None

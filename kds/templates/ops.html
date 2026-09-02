@@ -4,103 +4,98 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>出餐操作</title>
-  <link rel="stylesheet" href="/static/app.css?v=15" />
+  <meta http-equiv="Cache-Control" content="no-store" />
+  <title>出餐操作 Kitchen Pass</title>
+  <link rel="stylesheet" href="/static/app.css?v=20" />
 </head>
 
-<body>
+<body class="ops-page">
   <div class="top">
-    <strong>出餐操作</strong>
-    <span class="muted">同步 Square · 上台 · 解绑 · <a href="/pass" target="_blank">打开出餐屏</a></span>
-    <button type="button" class="tab" id="toggle-manual">手录</button>
+    <strong>出餐操作 Kitchen Pass</strong>
+    <span class="muted">同步 Square · 上台 Serve · 解绑 Unbind · <a href="/pass?v=16" target="_blank">打开出餐屏 Pass</a></span>
+    <button type="button" class="tab" id="toggle-manual">手录 Manual</button>
   </div>
   <p class="err" id="form-err"></p>
+  <div class="ops-head">
+    <div class="section-head">
+      <h2 id="orders-title">进行中订单 Open</h2>
+      <div class="tab-bar">
+        <button type="button" class="primary" id="sync-square">同步 Sync Square</button>
+        <button type="button" class="primary" id="connect-square">连接 Connect Square</button>
+      </div>
+      <div class="tab-bar">
+        <button type="button" class="tab on" data-order-tab="active">进行中 Open</button>
+        <button type="button" class="tab" data-order-tab="done">已完成 Done</button>
+      </div>
+    </div>
+    <p class="muted" id="orders-hint">待做点「上台 Serve」就进出餐屏。点错了解绑 Unbind。服务员在出餐屏点可取 Ready。</p>
+    <p class="muted" id="square-sync-hint">Square 约 5 秒自动对一次。收银结账或取消的单会进已完成。Syncs about every 5 seconds.</p>
+  </div>
   <div class="layout" id="ops-layout">
     <section class="panel scroll manual-panel" id="manual-panel" hidden>
-      <h2>录入整单</h2>
-      <p class="muted">按后厨小票一次录完。同一桌已有进行中订单时，请用下面的加菜。</p>
+      <h2>录入整单 New order</h2>
+      <p class="muted">按后厨小票一次录完。同一桌已有进行中订单时，请用下面的加菜。Enter the ticket once. If the table is already open, add dishes below.</p>
       <form id="order-form" class="stack-form">
         <div class="field">
-          <label>类型</label>
+          <label>类型 Type</label>
           <select name="channel" id="order-channel">
-            <option value="dine_in">堂食</option>
-            <option value="delivery">外卖</option>
+            <option value="dine_in">堂食 Dine-in</option>
+            <option value="delivery">外卖 Delivery</option>
           </select>
         </div>
         <div class="field" id="field-table">
-          <label>桌号</label>
+          <label>桌号 Table</label>
           <input name="table_no" placeholder="001" />
         </div>
         <div class="field" id="field-delivery" hidden>
-          <label>外卖单号</label>
+          <label>外卖单号 Delivery no.</label>
           <input name="delivery_ref" placeholder="#1218 1190" />
         </div>
-        <div class="dish-head"><span>菜名</span><span>备注</span><span>数量</span><span></span></div>
+        <div class="dish-head"><span>菜名 Dish</span><span>备注 Note</span><span>数量 Qty</span><span></span></div>
         <div id="dish-rows"></div>
         <div class="actions">
-          <button type="button" id="add-dish-row">+ 加一行</button>
-          <button class="primary" type="submit">录入整单</button>
+          <button type="button" id="add-dish-row">+ 加一行 Add row</button>
+          <button class="primary" type="submit">录入整单 Save order</button>
         </div>
       </form>
-      <h2 class="add-title">加菜</h2>
-      <p class="muted">客人追加时加到已有的那张单，不要再开新单。</p>
+      <h2 class="add-title">加菜 Add dishes</h2>
+      <p class="muted">客人追加时加到已有的那张单，不要再开新单。Add extras to the open ticket.</p>
       <form id="add-form" class="stack-form">
         <div class="field">
-          <label>进行中的订单</label>
+          <label>进行中的订单 Open order</label>
           <select name="order_id" id="add-order" required>
-            <option value="">暂无进行中订单</option>
+            <option value="">暂无进行中订单 No open orders</option>
           </select>
         </div>
         <div class="field">
-          <label>菜名</label>
-          <input name="dish" placeholder="虾多士" required />
+          <label>菜名 Dish</label>
+          <input name="dish" placeholder="菜名 Dish" required />
         </div>
         <div class="field">
-          <label>备注</label>
-          <input name="note" placeholder="西方，可空" />
+          <label>备注 Note</label>
+          <input name="note" placeholder="可空 Optional" />
         </div>
         <div class="field">
-          <label>数量</label>
+          <label>数量 Qty</label>
           <div class="stepper">
             <button type="button" class="stepper-btn" data-add-qty="-1">−</button>
             <input name="qty" type="number" min="1" max="20" value="1" />
             <button type="button" class="stepper-btn" data-add-qty="1">+</button>
           </div>
         </div>
-        <div class="actions"><button class="primary" type="submit">加菜</button></div>
+        <div class="actions"><button class="primary" type="submit">加菜 Add</button></div>
       </form>
     </section>
-    <section class="panel scroll orders-col">
-      <div class="orders-sticky">
-        <div class="section-head">
-          <h2 id="orders-title">进行中订单</h2>
-          <div class="tab-bar">
-            <button type="button" class="primary" id="sync-square">同步Square</button>
-            <button type="button" class="primary" id="connect-square">连接Square</button>
-          </div>
-          <div class="tab-bar">
-            <button type="button" class="tab on" data-order-tab="active">进行中</button>
-            <button type="button" class="tab" data-order-tab="done">已完成</button>
-          </div>
-        </div>
-        <p class="muted" id="orders-hint">待做点「上台」就进可取清单。点错了解绑。出餐屏只点已取。</p>
-        <p class="muted" id="square-sync-hint">Square 约 45 秒自动对一次。收银结账或取消的单会进已完成。</p>
-      </div>
+    <section class="panel orders-col">
       <div class="orders-scroll">
-        <div id="orders"></div>
+        <div id="orders" class="order-grid"></div>
       </div>
       <div class="pager orders-pager" id="orders-pager"></div>
     </section>
-    <section class="panel scroll">
-      <h2>可取 · 出餐台</h2>
-      <p class="muted">点错了在订单里解绑。服务员在出餐屏点已取。</p>
-      <div id="pass-list"></div>
-    </section>
   </div>
-  <script src="/static/app.js?v=5"></script>
+  <script src="/static/app.js?v=16"></script>
   <script>
     const ordersEl = document.getElementById("orders");
-    const passListEl = document.getElementById("pass-list");
     const errEl = document.getElementById("form-err");
     const addOrderEl = document.getElementById("add-order");
     const dishRowsEl = document.getElementById("dish-rows");
@@ -121,7 +116,7 @@
       return Math.max(1, Math.min(20, Number(n) || 1));
     }
     function dishRowHtml() {
-      return `<div class="dish-row"><input name="name" placeholder="虾多士" /><input name="note" placeholder="西方" /><div class="stepper"><button type="button" class="stepper-btn" data-row-qty="-1">−</button><input class="qty" name="qty" type="number" min="1" max="20" value="1" /><button type="button" class="stepper-btn" data-row-qty="1">+</button></div><button type="button" class="icon-btn" data-remove-row="1" aria-label="删行">×</button></div>`;
+      return `<div class="dish-row"><input name="name" placeholder="菜名 Dish" /><input name="note" placeholder="备注 Note" /><div class="stepper"><button type="button" class="stepper-btn" data-row-qty="-1">−</button><input class="qty" name="qty" type="number" min="1" max="20" value="1" /><button type="button" class="stepper-btn" data-row-qty="1">+</button></div><button type="button" class="icon-btn" data-remove-row="1" aria-label="删行 Remove">×</button></div>`;
     }
     function resetDishRows() {
       dishRowsEl.innerHTML = dishRowHtml() + dishRowHtml() + dishRowHtml();
@@ -144,27 +139,17 @@
 
     function itemBinds(state, order, item) {
       if (item.status !== "queued") return "";
-      return `<button type="button" class="primary" data-serve-order="${order.id}" data-serve-indexes="${itemIndexes(item).join(",")}">上台</button>`;
+      return `<button type="button" class="primary" data-serve-order="${order.id}" data-serve-indexes="${itemIndexes(item).join(",")}">上台 Serve</button>`;
     }
 
     function itemReturn(order, item) {
       if (item.status !== "on_slot") return "";
-      return `<button type="button" data-return-order="${order.id}" data-return-indexes="${itemIndexes(item).join(",")}">解绑</button>`;
-    }
-
-    function itemPickup(order, item) {
-      if (item.status !== "on_slot") return "";
-      return `<button type="button" class="danger" data-pick-order="${order.id}" data-pick-indexes="${itemIndexes(item).join(",")}">已取</button>`;
+      return `<button type="button" data-return-order="${order.id}" data-return-indexes="${itemIndexes(item).join(",")}">解绑 Unbind</button>`;
     }
 
     function itemDone(order, item) {
       if (item.status != "queued") return "";
-      return `<button type="button" class="primary" data-skip-order="${order.id}" data-skip-indexes="${itemIndexes(item).join(",")}">划掉</button>`;
-    }
-
-    function itemDelete(order, item) {
-      if (item.status === "done") return "";
-      return `<button type="button" class="primary" data-del-order="${order.id}" data-del-indexes="${itemIndexes(item).join(",")}">删除</button>`;
+      return `<button type="button" class="primary" data-skip-order="${order.id}" data-skip-indexes="${itemIndexes(item).join(",")}">完成 Done</button>`;
     }
 
     function clock(iso) {
@@ -177,40 +162,45 @@
     function setOrderTab(tab) {
       orderTab = tab;
       document.querySelectorAll("[data-order-tab]").forEach((b) => b.classList.toggle("on", b.dataset.orderTab === tab));
-      ordersTitleEl.textContent = tab === "done" ? "已完成订单" : "进行中订单";
+      ordersTitleEl.textContent = tab === "done" ? "已完成订单 Done" : "进行中订单 Open";
       ordersHintEl.textContent = tab === "done"
-        ? "厨房已取完，或 Square 收银已结账/取消的单。"
-        : "待做点上台。可取在出餐屏已取，这里也能解绑或代点已取。";
+        ? "厨房已取完，或 Square 收银已结账/取消的单。Collected, or Square paid/cancelled."
+        : "待做点上台 Serve。点错了解绑 Unbind。服务员在出餐屏点可取 Ready。";
+    }
+    function tokenNote(info) {
+      if (!info.token_expires_at) return "";
+      return ` 授权有效至 Auth until ${clock(info.token_expires_at)}，到期前会自动续。`;
     }
     function renderSquareSync(state) {
       const el = document.getElementById("square-sync-hint");
       if (!el) return;
       const info = state.square_sync || {};
       if (!info.at) {
-        el.textContent = "Square 约 45 秒自动对一次。收银结账或取消的单会进已完成。";
+        el.textContent = "Square 约 5 秒自动对一次。收银结账或取消的单会进已完成。Syncs about every 5 seconds." + tokenNote(info);
         return;
       }
       el.textContent = info.ok
-        ? `Square 已自动同步 ${clock(info.at)}。收银已结或取消的单会进已完成。`
-        : `Square 自动同步失败：${info.error || "未知错误"}。仍可点同步Square。`;
+        ? `Square 已自动同步 synced ${clock(info.at)}。收银已结或取消的单会进已完成。` + tokenNote(info)
+        : `Square 自动同步失败 Sync failed：${info.error || "未知错误 unknown"}。仍可点同步 Sync Square。`;
     }
     function ticket(state, order, readonly) {
-      const progress = `${order.done_count}/${order.item_count} 已取`;
+      const progress = `${order.done_count}/${order.item_count} 已取 collected`;
       const meta = readonly
         ? `<span class="muted">${clock(order.completed_at || order.created_at)}</span>`
         : `<span class="muted">${progress}</span>`;
       const whole = (!readonly && order.items.some((i) => i.status === "queued"))
-        ? `<button type="button" class="primary" data-serve-all="${order.id}">整单上台</button>`
+        ? `<button type="button" class="primary" data-serve-all="${order.id}">整单上台 Serve all</button>`
         : "";
-      const del = readonly ? "" : `<button type="button" data-cancel-order="${order.id}" data-cancel-label="${order.label}">删除本单</button>`;
+      const del = readonly ? "" : `<button type="button" data-cancel-order="${order.id}" data-cancel-label="${order.label}">删除本单 Delete</button>`;
       const cols = readonly
-        ? `<div class="ticket-cols muted"><span>品名</span><span class="qty">数量</span><span class="status">状态</span></div>`
-        : `<div class="ticket-cols muted"><span>品名</span><span class="qty">数量</span><span class="status">状态</span><span class="ops">操作</span></div>`;
+        ? `<div class="ticket-cols muted"><span>品名 Dish</span><span class="qty">数量 Qty</span><span class="status">状态 Status</span></div>`
+        : `<div class="ticket-cols muted"><span>品名 Dish</span><span class="qty">数量 Qty</span><span class="status">状态 Status</span><span class="ops">操作 Actions</span></div>`;
       const rows = order.items.map((item) => {
-        const acts = readonly ? "" : `${itemBinds(state, order, item)}${itemReturn(order, item)}${itemPickup(order, item)}${itemDone(order, item)}${itemDelete(order, item)}`;
-        return `<div class="ticket-item ${item.status}"><span class="name">${item.label}</span><span class="qty">x ${item.qty}</span><span class="status">${badge(item)}</span>${readonly ? "" : `<div class="actions">${acts}</div>`}</div>`;
+        const acts = readonly ? "" : `${itemBinds(state, order, item)}${itemReturn(order, item)}${itemDone(order, item)}`;
+        const note = item.note ? `<span class="item-note">${item.note}</span>` : "";
+        return `<div class="ticket-item ${item.status}"><span class="name">${item.name}${note}</span><span class="qty">x ${item.qty}</span><span class="status">${badge(item)}</span>${readonly ? "" : `<div class="actions">${acts}</div>`}</div>`;
       }).join("");
-      return `<div class="ticket${readonly ? " readonly" : ""}"><div class="ticket-head"><strong>${order.label}</strong>${meta}${del}${whole}</div>${cols}${rows}</div>`;
+      return `<div class="ticket${readonly ? " readonly" : ""}"><div class="ticket-head"><div class="ticket-head-meta"><strong>${order.label}</strong>${meta}</div><div class="ticket-head-actions">${del}${whole}</div></div>${cols}${rows}</div>`;
     }
 
     function pagedSlice(list) {
@@ -229,16 +219,16 @@
         return;
       }
       ordersPagerEl.innerHTML = `
-        <button type="button" data-page="-1"${info.page === 0 ? " disabled" : ""}>上一页</button>
-        <span class="muted">第 ${info.page + 1} / ${info.pages} 页 · ${info.total} 张</span>
-        <button type="button" data-page="1"${info.page >= info.pages - 1 ? " disabled" : ""}>下一页</button>`;
+        <button type="button" data-page="-1"${info.page === 0 ? " disabled" : ""}>上一页 Prev</button>
+        <span class="muted">第 Page ${info.page + 1} / ${info.pages} · ${info.total} 张</span>
+        <button type="button" data-page="1"${info.page >= info.pages - 1 ? " disabled" : ""}>下一页 Next</button>`;
     }
     function fillAddOrders(state) {
       const active = state.active_orders || [];
       const current = addOrderEl.value;
       addOrderEl.innerHTML = active.length
         ? active.map((o) => `<option value="${o.id}">${o.label}</option>`).join("")
-        : `<option value="">暂无进行中订单</option>`;
+        : `<option value="">暂无进行中订单 No open orders</option>`;
       if (current && [...addOrderEl.options].some((o) => o.value === current)) {
         addOrderEl.value = current;
       }
@@ -248,17 +238,13 @@
       lastState = state;
       try {
         const list = orderTab === "done" ? (state.done_orders || []) : (state.active_orders || []);
-        const ready = state.pass_items || [];
         const pageInfo = pagedSlice(list);
         ordersEl.innerHTML = pageInfo.total
           ? pageInfo.slice.map((order) => ticket(state, order, orderTab === "done")).join("")
-          : `<p class='muted'>${orderTab === "done" ? "还没有已完成的订单" : "暂无进行中的订单"}</p>`;
+          : `<p class='muted'>${orderTab === "done" ? "还没有已完成的订单 No done orders" : "暂无进行中的订单 No open orders"}</p>`;
         renderPager(pageInfo);
         renderSquareSync(state);
         fillAddOrders(state);
-        passListEl.innerHTML = ready.length
-          ? ready.map((row) => `<div class="pass-board-row"><span class="tbl">${row.label}</span><span class="dish">${row.name}</span><span class="qty">x ${row.qty}</span></div>`).join("")
-          : `<p class="muted">出餐台是空的。待做点上台。</p>`;
       } catch (err) {
         KDS.setError(errEl, err.message);
       }
@@ -269,7 +255,7 @@
       KDS.setError(errEl);
       const fd = new FormData(e.target);
       const items = collectDishRows();
-      if (!items.length) { KDS.setError(errEl, "至少填一道菜"); return; }
+      if (!items.length) { KDS.setError(errEl, "至少填一道菜 Add at least one dish"); return; }
       try {
         await KDS.api("/api/orders", "POST", {
           channel: fd.get("channel"),
@@ -287,8 +273,8 @@
       const fd = new FormData(e.target);
       const orderId = fd.get("order_id");
       const name = String(fd.get("dish") || "").trim();
-      if (!orderId) { KDS.setError(errEl, "请先选一张进行中的订单"); return; }
-      if (!name) { KDS.setError(errEl, "菜名不能为空"); return; }
+      if (!orderId) { KDS.setError(errEl, "请先选一张进行中的订单 Pick an open order"); return; }
+      if (!name) { KDS.setError(errEl, "菜名不能为空 Dish name is required"); return; }
       try {
         await KDS.api(`/api/orders/${orderId}/items`, "POST", {
           items: [{ name, note: String(fd.get("note") || "").trim(), qty: clampQty(fd.get("qty")) }],
@@ -359,11 +345,9 @@
         if (t.dataset.serveOrder) await KDS.api("/api/items/serve", "POST", { order_id: t.dataset.serveOrder, item_indexes: t.dataset.serveIndexes.split(",").map(Number) });
         if (t.dataset.serveAll) await KDS.api(`/api/orders/${t.dataset.serveAll}/serve-all`, "POST", {});
         if (t.dataset.returnOrder) await KDS.api("/api/items/return", "POST", { order_id: t.dataset.returnOrder, item_indexes: t.dataset.returnIndexes.split(",").map(Number) });
-        if (t.dataset.pickOrder) await KDS.api("/api/items/pickup", "POST", { order_id: t.dataset.pickOrder, item_indexes: t.dataset.pickIndexes.split(",").map(Number) });
-        if (t.dataset.delOrder) await KDS.api(`/api/orders/${t.dataset.delOrder}/items/remove`, "POST", { item_indexes: t.dataset.delIndexes.split(",").map(Number) });
         if (t.dataset.skipOrder) await KDS.api(`/api/orders/${t.dataset.skipOrder}/items/${t.dataset.skipIndexes.split(",")[0]}/done`, "POST", { item_indexes: t.dataset.skipIndexes.split(",").map(Number) });
         if (t.dataset.cancelOrder) {
-          if (!window.confirm(`删除「${t.dataset.cancelLabel}」整张单？槽上的菜会解绑。`)) return;
+          if (!window.confirm(`删除 Delete「${t.dataset.cancelLabel}」整张单？槽上的菜会解绑 Unbind。`)) return;
           await KDS.api(`/api/orders/${t.dataset.cancelOrder}/cancel`, "POST", {});
         }
         if (t.dataset.act === "ready") await KDS.api(`/api/slots/${t.dataset.slot}/ready`, "POST", {});

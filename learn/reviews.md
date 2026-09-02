@@ -23,12 +23,13 @@ If the slot is READY or WAITING, binding must be blocked.
 2. `app.py`: `api_bind` → `mutate("BindDish", ...)`
 3. `dispatch` calls `apply`, then saves the world
 
-**On pickup, why `order_id` + `index`, not the dish name?**
+**On pickup, why** `order_id` **+** `index`**, not the dish name?**
 
 `order_id` finds the current order. `index` identifies which plate in that order.
 The same order can have two lines with the same name because dine-in binds one plate per slot, so qty 2 becomes index 0 and index 1.
 
 ---
+
 
 ## Occupancy (N stable frames)
 
@@ -36,6 +37,15 @@ The same order can have two lines with the same name because dine-in binds one p
 
 ---
 
+
+
 ## Square JSON → KDS order
 
 *(later)*
+
+## When can pickup happen? When must it stay queued?
+The dish is on_slot so we can pick up.
+If the dish is still queued and the waiter will pick up, the next status stays queued.
+
+## Who taps serve? Who taps pickup?
+The chef taps serve.  The waiter taps pickup after the dish is ready.

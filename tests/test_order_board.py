@@ -16,23 +16,23 @@ def test_active_orders_follow_dish_lifecycle():
     world.orders["o1"] = dine_order()
     board = world.to_dict()["active_orders"]
     assert len(board) == 1
-    assert board[0]["label"] == "桌 005"
-    assert [i["status_zh"] for i in board[0]["items"]] == ["待上槽", "待上槽", "待上槽"]
+    assert board[0]["label"] == "桌 Table 005"
+    assert [i["status_zh"] for i in board[0]["items"]] == ["待做 To cook", "待做 To cook", "待做 To cook"]
 
     r = apply(world, "BindDish", {"slot_id": "C", "order_id": "o1", "item_index": 0})
     row = r.world.to_dict()["active_orders"][0]["items"][0]
     assert row["status"] == "on_slot"
-    assert row["status_zh"] == "等待"
+    assert row["status_zh"] == "等待 Waiting"
     assert row["slot_id"] == "C"
     r = apply(r.world, "OccupiedStable", {"slot_id": "C"})
     row = r.world.to_dict()["active_orders"][0]["items"][0]
-    assert row["status_zh"] == "可取"
+    assert row["status_zh"] == "可取 Ready"
 
     r = apply(r.world, "ManualPickup", {"slot_id": "C"})
     items = r.world.to_dict()["active_orders"][0]["items"]
-    assert items[0]["status_zh"] == "已取"
+    assert items[0]["status_zh"] == "已取 Collected"
     assert items[0]["slot_id"] is None
-    assert items[1]["status_zh"] == "待上槽"
+    assert items[1]["status_zh"] == "待做 To cook"
     assert r.world.to_dict()["active_orders"][0]["done_count"] == 1
 
 
@@ -49,7 +49,7 @@ def test_finished_order_leaves_the_board():
     assert r.world.to_dict()["active_orders"] == []
     done = r.world.to_dict()["done_orders"]
     assert len(done) == 1
-    assert done[0]["label"] == "桌 001"
+    assert done[0]["label"] == "桌 Table 001"
     assert done[0]["items"][0]["status"] == "done"
     assert r.world.orders["o1"].completed_at
 
@@ -64,8 +64,8 @@ def test_delivery_board_shows_slot_d():
     )
     r = apply(world, "BindDeliveryOrder", {"slot_id": "D", "order_id": "d1"})
     board = r.world.to_dict()["active_orders"][0]
-    assert board["label"] == "外卖 #192834"
-    assert all(i["status_zh"] == "等待" and i["slot_id"] == "D" for i in board["items"])
+    assert board["label"] == "外卖 Delivery #192834"
+    assert all(i["status_zh"] == "等待 Waiting" and i["slot_id"] == "D" for i in board["items"])
 
 
 def test_delivery_bind_one_dish_at_a_time():

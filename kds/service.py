@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from collections import deque
 from uuid import uuid4
 
 from kds.models import Channel, ItemStatus, Order, OrderItem, SlotKind, World, empty_world
@@ -144,8 +145,55 @@ class KitchenPass:
         if not order.completed_at:
             order.completed_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
+    def _drop_live_indexes(self, order: Order, indexes: set[int]) -> None:
+        if not indexes:
+            return
+        for slot in list(self.world.slots.values()):
+            binding = slot.binding
+            if binding is None or binding.order_id != order.id:
+                continue
+            if binding.item_index in indexes:
+                vacate_slot(slot)
+        order.items = [item for item in order.items if item.index not in indexes]
+
     def _merge_square_items(self, order: Order, items: list[dict]) -> None:
-        incoming = _parse_items(items, start_index=order.next_index())
+        incoming = _parse_items(items, start_index=order.next_index()) if items else []
+        notes = {}
+        for item in incoming:
+            notes.setdefault(item.name, deque()).append(item.note)
+        for item in order.items:
+            if item.status is ItemStatus.DONE:
+                continue
+            queued = notes.get(item.name)
+            if queued:
+                item.note = queued.popleft()
+
+        want: dict[str, int] = {}
+        for item in incoming:
+            want[item.name] = want.get(item.name, 0) + max(item.qty, 1)
+
+        done_count: dict[str, int] = {}
+        for item in order.items:
+            if item.status is ItemStatus.DONE:
+                done_count[item.name] = done_count.get(item.name, 0) + max(item.qty, 1)
+
+        names = {item.name for item in order.items} | set(want)
+        keep_live = {name: max(0, want.get(name, 0) - done_count.get(name, 0)) for name in names}
+
+        live = [item for item in order.items if item.status is not ItemStatus.DONE]
+        live.sort(key=lambda item: 0 if item.status is ItemStatus.QUEUED else 1)
+        used: dict[str, int] = {}
+        drop: set[int] = set()
+        for item in live:
+            taken = used.get(item.name, 0)
+            cap = keep_live.get(item.name, 0)
+            qty = max(item.qty, 1)
+            if taken + qty <= cap:
+                used[item.name] = taken + qty
+            else:
+                drop.add(item.index)
+        self._drop_live_indexes(order, drop)
+
         have: dict[str, int] = {}
         for item in order.items:
             have[item.name] = have.get(item.name, 0) + max(item.qty, 1)
@@ -180,6 +228,10 @@ class KitchenPass:
                     self._complete_from_square(existing)
                 else:
                     self._merge_square_items(existing, items)
+                    if not existing.items:
+                        del self.world.orders[existing.id]
+                        self.store.save(self.world)
+                        return {"id": order_id, "removed": True}
                 self.store.save(self.world)
                 return existing.to_dict()
             if state == "CANCELED":

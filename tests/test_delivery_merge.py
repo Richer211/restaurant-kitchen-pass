@@ -23,7 +23,7 @@ def test_same_delivery_ref_add_dishes_stay_queued_until_bind(tmp_path: Path):
     snap = kpass.snapshot()
     assert snap["queued_delivery"] == []
     slot_d = next(s for s in snap["slots"] if s["id"] == "D")
-    assert slot_d["display"]["title"] == "外卖 #192834"
+    assert slot_d["display"]["title"] == "外卖 Delivery #192834"
     assert slot_d["display"]["lines"] == [{"name": "照烧鸡腿饭", "qty": 2}, {"name": "煎饺", "qty": 1}]
 
 
@@ -125,6 +125,69 @@ def test_square_paid_moves_existing_active_order(tmp_path: Path):
     snap = kpass.snapshot()
     assert snap["active_orders"] == []
     assert snap["done_orders"][0]["id"] == "sq-paid"
+
+
+def test_square_removed_dish_drops_from_pass(tmp_path: Path):
+    kpass = KitchenPass(Store(tmp_path / "t.sqlite"))
+    order = kpass.create_order(
+        "dine_in",
+        [{"name": "Lampung"}, {"name": "Quikr"}],
+        table_no="T15",
+        order_id="sq-t15-remove-line",
+    )
+    kpass.dispatch("ServeToPass", {"order_id": order["id"], "item_index": 0})
+    assert kpass.snapshot()["pass_items"][0]["name"] == "Lampung"
+    kpass.create_order(
+        "dine_in",
+        [{"name": "Quikr"}],
+        table_no="T15",
+        order_id="sq-t15-remove-line",
+    )
+    snap = kpass.snapshot()
+    names = [item["name"] for item in snap["active_orders"][0]["items"]]
+    assert names == ["Quikr"]
+    assert snap["pass_items"] == []
+
+
+def test_square_line_note_updates_existing_order(tmp_path: Path):
+    kpass = KitchenPass(Store(tmp_path / "t.sqlite"))
+    kpass.create_order(
+        "dine_in",
+        [{"name": "Lampung"}],
+        table_no="T15",
+        order_id="sq-t15-note",
+    )
+    kpass.create_order(
+        "dine_in",
+        [{"name": "Lampung", "note": "no meet"}],
+        table_no="T15",
+        order_id="sq-t15-note",
+    )
+    items = kpass.snapshot()["active_orders"][0]["items"]
+    assert items[0]["name"] == "Lampung"
+    assert items[0]["note"] == "no meet"
+    assert items[0]["label"] == "Lampung（no meet）"
+
+
+def test_square_qty_drop_keeps_done_and_queued(tmp_path: Path):
+    kpass = KitchenPass(Store(tmp_path / "t.sqlite"))
+    order = kpass.create_order(
+        "dine_in",
+        [{"name": "羊肉串", "qty": 3}],
+        table_no="T10",
+        order_id="sq-qty-drop",
+    )
+    kpass.dispatch("ServeToPass", {"order_id": order["id"], "item_index": 0})
+    kpass.dispatch("PickupItem", {"order_id": order["id"], "item_index": 0})
+    kpass.create_order(
+        "dine_in",
+        [{"name": "羊肉串", "qty": 2}],
+        table_no="T10",
+        order_id="sq-qty-drop",
+    )
+    items = kpass.snapshot()["active_orders"][0]["items"]
+    by_status = {(row["status"], row["qty"]) for row in items}
+    assert by_status == {("done", 1), ("queued", 1)}
 
 
 def test_add_dishes_to_dine_in(tmp_path: Path):

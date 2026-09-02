@@ -73,8 +73,8 @@ class Order:
 
     def label(self) -> str:
         if self.channel is Channel.DINE_IN:
-            return f"桌 {self.table_no or '?'}"
-        return f"外卖 {self.delivery_ref or self.id}"
+            return f"桌 Table {self.table_no or '?'}"
+        return f"外卖 Delivery {self.delivery_ref or self.id}"
 
     def is_active(self) -> bool:
         return any(i.status is not ItemStatus.DONE for i in self.items)
@@ -161,9 +161,9 @@ class World: # 世界，订单，槽，最后闪烁。
 
 
 ITEM_STATUS_ZH = {
-    ItemStatus.QUEUED: "待上槽",
-    ItemStatus.ON_SLOT: "可取",
-    ItemStatus.DONE: "已取",
+    ItemStatus.QUEUED: "待做 To cook",
+    ItemStatus.ON_SLOT: "可取 Ready",
+    ItemStatus.DONE: "已取 Collected",
 }
 
 
@@ -182,7 +182,7 @@ def _slot_holding(world: World, order: Order, item: OrderItem) -> Slot | None:
 def item_board_row(world: World, order: Order, item: OrderItem) -> dict[str, Any]:
     slot = _slot_holding(world, order, item)
     if item.status is ItemStatus.ON_SLOT and slot is not None and slot.status is SlotStatus.WAITING:
-        status_zh = "等待"
+        status_zh = "等待 Waiting"
     else:
         status_zh = ITEM_STATUS_ZH[item.status]
     extra = f"（{item.note}）" if item.note else ""
@@ -289,12 +289,12 @@ def display_for_slot(world: World, slot: Slot) -> dict[str, Any]:
         }
 
     if slot.status is SlotStatus.UNEXPECTED:
-        return view(title="有菜未绑定", headline="有菜未绑定", subtitle="请补绑", tone="warn")
+        return view(title="有菜未绑定 Unbound", headline="有菜未绑定 Unbound", subtitle="请补绑 Bind it", tone="warn")
     if slot.binding is None:
-        return view(title="空闲", tone="empty")
+        return view(title="空闲 Idle", tone="empty")
     order = world.orders.get(slot.binding.order_id)
     if order is None:
-        return view(title=slot.id, headline="订单丢失", tone="warn")
+        return view(title=slot.id, headline="订单丢失 Missing order", tone="warn")
     if order.channel is Channel.DELIVERY:
         on_slot = [item for item in order.items if item.status is ItemStatus.ON_SLOT]
         return view(

@@ -4,31 +4,32 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>出餐屏</title>
-  <link rel="stylesheet" href="/static/app.css?v=14" />
+  <meta http-equiv="Cache-Control" content="no-store" />
+  <title>出餐屏 Pass</title>
+  <link rel="stylesheet" href="/static/app.css?v=20" />
 </head>
 
 <body>
   <div class="top">
-    <strong>出餐屏</strong>
-    <span class="muted">可取 · 拿走哪盘点哪条已取</span>
+    <strong>出餐屏 Pass</strong>
+    <span class="muted">可取 Ready · 拿走哪盘点可取 Ready</span>
   </div>
   <div class="pass-ready" id="ready"></div>
-  <script src="/static/app.js?v=5"></script>
+  <script src="/static/app.js?v=16"></script>
   <script>
     function render(state) {
       const rows = state.pass_items || [];
       const el = document.getElementById("ready");
       if (!rows.length) {
-        el.innerHTML = "<p class='pass-empty'>出餐台空闲</p>";
+        el.innerHTML = "<p class='pass-empty'>出餐台空闲 Pass is empty</p>";
         return;
       }
-      el.innerHTML = `<div class="pass-ready-head"><span>桌号</span><span>菜名</span><span>数量</span><span></span></div>` + rows.map((row) => `
+      el.innerHTML = `<div class="pass-ready-head"><span>桌号 Table</span><span>菜名 Dish</span><span>数量 Qty</span><span></span></div>` + rows.map((row) => `
         <div class="pass-row">
           <div class="tbl">${row.label}</div>
-          <div class="dish">${row.name}</div>
+          <div class="dish">${row.name}${row.note ? `<span class="item-note">${row.note}</span>` : ""}</div>
           <div class="qty">x ${row.qty}</div>
-          <button class="danger pass-pickup" type="button" data-pick-order="${row.order_id}" data-pick-indexes="${(row.indexes || [row.item_index]).join(",")}">已取</button>
+          <button class="danger pass-pickup" type="button" data-pick-order="${row.order_id}" data-pick-indexes="${(row.indexes || [row.item_index]).join(",")}">可取<span class="en">Ready</span></button>
         </div>`).join("");
     }
     document.addEventListener("click", async (e) => {
@@ -39,7 +40,7 @@
         item_indexes: t.dataset.pickIndexes.split(",").map(Number),
       });
     });
-    KDS.connectState(render);
+    KDS.connectState(render, { bellOnServe: true });
   </script>
 </body>
 
